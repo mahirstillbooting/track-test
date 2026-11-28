@@ -727,8 +727,11 @@ function handleRideEnded() {
       });
       const timeFormatted = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+      const titleInput = document.getElementById('tripTitleInput');
+      const customTitle = (titleInput ? titleInput.value.trim() : '');
+
       const tripRecord = {
-        title: `Ride on ${dateFormatted} at ${timeFormatted}`,
+        title: customTitle,
         savedAt: firebase.database.ServerValue.TIMESTAMP,
         formattedDate: `${dateFormatted}, ${timeFormatted}`,
         distanceKm: distanceKm,
@@ -745,7 +748,6 @@ function handleRideEnded() {
       tripSession.points = [];
       tripSession.totalDistMeters = 0;
       tripSession.lastRecordedCoord = null;
-      const titleInput = document.getElementById('tripTitleInput');
       if (titleInput) titleInput.value = '';
       if (activeRecordingPolyline && map) {
         map.removeLayer(activeRecordingPolyline);
@@ -933,11 +935,7 @@ function setupAdminRecordingControls() {
     const timeFormatted = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     const titleInput = document.getElementById('tripTitleInput');
-    let customTitle = (titleInput ? titleInput.value.trim() : '');
-    if (!customTitle) {
-      const journeyNum = Object.keys(tripsHistoryCache || {}).length + 1;
-      customTitle = `Journey #${journeyNum} (${dateFormatted})`;
-    }
+    const customTitle = (titleInput ? titleInput.value.trim() : '');
 
     const tripRecord = {
       title: customTitle,
@@ -1023,6 +1021,16 @@ function reloadJourneysPage() {
   });
 }
 
+// Helper to extract purely user-defined custom title (ignoring legacy auto-generated timestamp strings)
+function getCustomTripTitle(trip, tripNum) {
+  if (!trip || !trip.title) return '';
+  const t = String(trip.title).trim();
+  if (/^(Trip|Ride) on \w+ \d+, \d+/i.test(t) || /^Journey #\d+/i.test(t)) {
+    return '';
+  }
+  return t;
+}
+
 function renderTripsList(historyData) {
   const container = document.getElementById('tripsList');
   const paginationBar = document.getElementById('tripsPaginationBar');
@@ -1057,7 +1065,8 @@ function renderTripsList(historyData) {
     allKeys = allKeys.filter(key => {
       const trip = historyData[key];
       const num = String(tripNumbers[key] || '');
-      const title = (trip.title || '').toLowerCase();
+      const customTitle = getCustomTripTitle(trip, tripNumbers[key]);
+      const title = (customTitle || '').toLowerCase();
       const origin = (trip.originName || '').toLowerCase();
       const dest = (trip.destinationName || '').toLowerCase();
       const date = (trip.formattedDate || '').toLowerCase();
@@ -1171,7 +1180,9 @@ function renderTripsList(historyData) {
     pageKeys.forEach(key => {
       const trip = historyData[key];
       const tripNum = tripNumbers[key] || 1;
-      const tripTitle = trip.title || `Journey #${tripNum}`;
+      const customTitle = getCustomTripTitle(trip, tripNum);
+      const displayTitle = customTitle || `Journey #${tripNum}`;
+      const titleTooltip = customTitle ? customTitle : `Journey #${tripNum} (Click pencil to add custom title)`;
       const dist = trip.distanceKm !== undefined ? trip.distanceKm : (trip.totalDistanceKm || 0.0);
       const duration = trip.durationFormatted || (trip.durationSeconds ? formatDuration(trip.durationSeconds) : '--');
       const ptsCount = trip.pointsCount || (trip.points ? Object.keys(trip.points).length : 0);
@@ -1197,8 +1208,8 @@ function renderTripsList(historyData) {
       card.innerHTML = `
         <div class="trip-title-header-row">
           <span class="trip-number-badge">#${tripNum}</span>
-          <span class="trip-named-title" title="${escapeHtml(tripTitle)}">${escapeHtml(tripTitle)}</span>
-          <button class="btn-edit-trip-title" data-key="${key}" title="Edit journey title">
+          <span class="trip-named-title ${customTitle ? '' : 'no-custom-title'}" title="${escapeHtml(titleTooltip)}">${escapeHtml(displayTitle)}</span>
+          <button class="btn-edit-trip-title" data-key="${key}" title="${customTitle ? 'Edit journey title' : 'Add custom title'}">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
               <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
@@ -1267,12 +1278,19 @@ function renderTripsList(historyData) {
       if (btnEdit) {
         btnEdit.addEventListener('click', (e) => {
           e.stopPropagation();
-          const current = trip.title || `Journey #${tripNum}`;
-          const newTitle = prompt("Enter a small title for this journey:", current);
-          if (newTitle !== null && newTitle.trim() !== '') {
-            db.ref('history/' + key + '/title').set(newTitle.trim()).catch(err => {
-              alert("Failed to update title: " + err.message);
-            });
+          const current = getCustomTripTitle(trip, tripNum);
+          const newTitle = prompt(`Enter a title for Journey #${tripNum} (e.g. Office Route, Test Run):`, current);
+          if (newTitle !== null) {
+            const trimmed = newTitle.trim();
+            if (trimmed) {
+              db.ref('history/' + key + '/title').set(trimmed).catch(err => {
+                alert("Failed to update title: " + err.message);
+              });
+            } else {
+              db.ref('history/' + key + '/title').remove().catch(err => {
+                alert("Failed to clear title: " + err.message);
+              });
+            }
           }
         });
       }
@@ -1409,7 +1427,8 @@ function openTripModal(tripKey, trip) {
   const modal = document.getElementById('tripModal');
   modal.classList.remove('hidden');
 
-  document.getElementById('modalTripTitle').textContent = trip.title || 'Recorded Journey';
+  const customTitle = getCustomTripTitle(trip);
+  document.getElementById('modalTripTitle').textContent = customTitle || 'Recorded Journey';
   document.getElementById('modalDistance').textContent = `${Number(trip.distanceKm || 0).toFixed(2)} km`;
   document.getElementById('modalDuration').textContent = trip.durationFormatted || (trip.durationSeconds ? formatDuration(trip.durationSeconds) : '--');
   document.getElementById('modalPointsCount').textContent = `${trip.pointsCount || (trip.points ? Object.keys(trip.points).length : 0)} pts`;

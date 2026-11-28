@@ -934,12 +934,30 @@ html, body {
   .trip-meta-tags {
     font-size: 0.7rem;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px 10px;
+    flex: 1;
+    min-width: 0;
   }
 
   .btn-view-route {
-    padding: 6px 12px;
-    font-size: 0.74rem;
+    height: 30px !important;
+    min-height: 30px !important;
+    max-height: 30px !important;
+    padding: 0 12px !important;
+    font-size: 0.74rem !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    line-height: 1 !important;
+    box-sizing: border-box !important;
+  }
+
+  .btn-delete-trip {
+    width: 30px !important;
+    height: 30px !important;
+    min-width: 30px !important;
+    max-width: 30px !important;
+    flex-shrink: 0 !important;
+    box-sizing: border-box !important;
   }
 
   /* Trip Modal Mobile Optimization */
@@ -1754,6 +1772,12 @@ html, body {
   white-space: nowrap;
 }
 
+.trip-named-title.no-custom-title {
+  color: var(--gm-text-secondary);
+  font-weight: 600;
+  opacity: 0.85;
+}
+
 .btn-edit-trip-title {
   background: transparent;
   border: none;
@@ -1954,14 +1978,18 @@ html, body {
   justify-content: space-between;
   padding-top: 12px;
   border-top: 1px solid var(--gm-border-subtle);
+  gap: 10px;
 }
 
 .trip-meta-tags {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   font-size: 0.74rem;
   color: var(--gm-text-muted);
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .trip-meta-tags span b {
@@ -1971,21 +1999,38 @@ html, body {
 .trip-date {
   font-size: 0.7rem;
   color: var(--gm-text-muted);
+  white-space: nowrap;
 }
 
 .btn-view-route {
   background: var(--gm-bg-hover);
   border: 1px solid var(--gm-border);
   color: var(--gm-accent-text);
-  padding: 6px 14px;
+  padding: 0 14px;
+  height: 32px;
+  min-height: 32px;
+  max-height: 32px;
   border-radius: var(--radius-pill);
   font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  line-height: 1 !important;
+  box-sizing: border-box !important;
   transition: var(--transition);
+}
+
+.btn-view-route svg {
+  flex-shrink: 0;
+}
+
+.btn-view-route span {
+  white-space: nowrap !important;
 }
 
 .btn-view-route:hover {
@@ -1998,19 +2043,24 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0 !important;
 }
 
 .btn-delete-trip {
   background: rgba(239, 83, 80, 0.08);
   border: 1px solid rgba(239, 83, 80, 0.25);
   color: #ef5350;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  max-width: 32px;
   border-radius: var(--radius-pill);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0 !important;
+  box-sizing: border-box !important;
   transition: var(--transition);
   padding: 0;
 }
