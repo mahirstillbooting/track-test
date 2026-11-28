@@ -114,14 +114,9 @@ TinyGPSPlus gps;
 Preferences prefs;
 
 enum Page {
-  LCD_INFO,
-  WIFI_STATUS,
-  GPS_STATUS,
-  GPS_COORDS,
-  MPU_TILT,
-  MPU_ACCEL_XYZ,
-  BUTTONS,
-  OUTPUTS,
+  PAGE_GPS_LIVE,    // Real-time Speed, Sats, Lat, Lng with [SHR] indicator
+  PAGE_MOTION_TILT, // 6-DOF Tilt angle, Roll, Pitch
+  PAGE_MOTION_ACC,  // 3-Axis Accel G-forces (X, Y, Z)
   PAGE_COUNT
 };
 
@@ -174,7 +169,7 @@ uint32_t lastLcdAt               = 0;
 uint32_t lastFirebaseTelemetryAt = 0;
 uint32_t lastLedPatternAt        = 0;
 uint32_t pageSince               = 0;
-Page page                        = LCD_INFO;
+Page page                        = PAGE_GPS_LIVE;
 
 // LED Strobe Timing
 static uint32_t txStrobeEndAt = 0;
@@ -501,13 +496,10 @@ void syncActiveStatusToFirebase() {
     ok = firebasePUT("/tracker/active", json);
   }
 
-  if (sharingActive) {
-    triggerBuzzerChirp(2, 45); // 2 crisp pips for START
-    lcdConfirmation("RIDE: ACTIVE", ok ? "Cloud Confirmed" : "Local Active");
-  } else {
-    triggerBuzzerChirp(3, 45); // 3 crisp pips for STOP
-    lcdConfirmation("RIDE: STOPPED", ok ? "Cloud Confirmed" : "Local Standby");
-  }
+  // Silent sync: button click already provided instant tactile chirp.
+  // Buzzer NEVER beeps on cloud activity or network delays.
+  Serial.printf("[FIREBASE] Active status synced to cloud: %s (ok=%d)\n",
+                sharingActive ? "ACTIVE" : "STANDBY", ok);
 }
 
 // ======================================================
@@ -799,58 +791,66 @@ void refreshLcd(uint32_t now) {
     }
   }
 
+  char top[17] = "";
+  char bottom[17] = "";
+
+  // ==========================================
+  // STANDBY MODE: STEADY, NON-CYCLING DISPLAY
+  // Red LED already acts as physical standby indicator
+  // ==========================================
+  if (!sharingActive) {
+    if (gpsHasFix(now)) {
+      snprintf(top, sizeof(top), "[STANDBY] FIX:3D");
+    } else if (agpsInjected) {
+      snprintf(top, sizeof(top), "[STANDBY] A-GPS ");
+    } else {
+      snprintf(top, sizeof(top), "[STANDBY] SEARCH");
+    }
+    snprintf(bottom, sizeof(bottom), "%.5f,%.5f", lastKnownLat, lastKnownLng);
+    lcdLine(0, top);
+    lcdLine(1, bottom);
+    return;
+  }
+
+  // ==========================================
+  // ACTIVE RIDE SHARING: CYCLES TELEMETRY ONLY
+  // (Speed, Sats, Coordinates, 6-DOF Tilt/MPU)
+  // ==========================================
   if (now - pageSince >= PAGE_TIME_MS) {
     page = static_cast<Page>((page + 1) % PAGE_COUNT);
     pageSince = now;
   }
 
-  char top[17] = "";
-  char bottom[17] = "";
+  float spdKmh = 0.0f;
+  if (gps.speed.isValid()) {
+    spdKmh = gps.speed.kmph();
+  }
+  unsigned long sats = gps.satellites.isValid() ? gps.satellites.value() : 0;
 
   switch (page) {
-    case LCD_INFO:
-      snprintf(top, sizeof(top), "CHALOK ASSIST V2");
-      snprintf(bottom, sizeof(bottom), "RIDE: %s", sharingActive ? "ACTIVE" : "STANDBY");
+    case PAGE_GPS_LIVE:
+      // Row 0: [SHR] 24.5km/h S:8
+      snprintf(top, sizeof(top), "[SHR] %4.1fkm/h S:%lu", spdKmh, sats);
+      // Row 1: 23.76792,90.42551
+      snprintf(bottom, sizeof(bottom), "%.5f,%.5f", lastKnownLat, lastKnownLng);
       break;
 
-    case WIFI_STATUS:
-      snprintf(top, sizeof(top), "WiFi: %s", (WiFi.status() == WL_CONNECTED) ? "ONLINE" : "SEARCHING");
-      snprintf(bottom, sizeof(bottom), "%s", (WiFi.status() == WL_CONNECTED) ? WIFI_SSID : "Connecting...");
+    case PAGE_MOTION_TILT:
+      // Row 0: [SHR] TILT: 14.2 deg
+      snprintf(top, sizeof(top), "[SHR] TILT: %4.1f\xDF", tiltDegrees);
+      // Row 1: R:+12.3 P:-05.1
+      snprintf(bottom, sizeof(bottom), "R:%+5.1f P:%+5.1f", rollXDegrees, pitchYDegrees);
       break;
 
-    case GPS_STATUS:
-      snprintf(top, sizeof(top), "GPS: %s", gpsStatus(now));
-      snprintf(bottom, sizeof(bottom), "Sats: %lu (%s)",
-               static_cast<unsigned long>(gps.satellites.value()),
-               indoorAssisted ? "Indoor" : "SkyFix");
+    case PAGE_MOTION_ACC:
+      // Row 0: [SHR] ACCEL (g)
+      snprintf(top, sizeof(top), "[SHR] ACCEL (g)");
+      // Row 1: X:0.1 Y:0.0 Z:1.0
+      snprintf(bottom, sizeof(bottom), "X:%+.1f Y:%+.1f Z:%+.1f", accelXg, accelYg, accelZg);
       break;
 
-    case GPS_COORDS:
-      snprintf(top, sizeof(top), "Lat: %.5f", lastKnownLat);
-      snprintf(bottom, sizeof(bottom), "Lon: %.5f", lastKnownLng);
-      break;
-
-    case MPU_TILT:
-      snprintf(top, sizeof(top), "Tilt: %.1f deg", tiltDegrees);
-      snprintf(bottom, sizeof(bottom), "Pitch: %.1f deg", pitchYDegrees);
-      break;
-
-    case MPU_ACCEL_XYZ:
-      snprintf(top, sizeof(top), "X:%.1f Y:%.1f", accelXg, accelYg);
-      snprintf(bottom, sizeof(bottom), "Z:%.1f g", accelZg);
-      break;
-
-    case BUTTONS:
-      snprintf(top, sizeof(top), "B1:START B2:STOP");
-      snprintf(bottom, sizeof(bottom), "Hold B1:LCD BL");
-      break;
-
-    case OUTPUTS:
-      snprintf(top, sizeof(top), "STATUS: %s", sharingActive ? "ACTIVE" : "STANDBY");
-      snprintf(bottom, sizeof(bottom), "A-GPS: %s", agpsInjected ? "SEEDED" : "WAITING");
-      break;
-
-    case PAGE_COUNT:
+    default:
+      page = PAGE_GPS_LIVE;
       break;
   }
   lcdLine(0, top);
@@ -907,7 +907,7 @@ void readButtons(uint32_t now) {
             sharingActive = false;
             pendingActiveSync = true;
             triggerBuzzerChirp(1, 30); // Instant tactile button feedback
-            lcdConfirmation("STOP SHARING", "Syncing...");
+            lcdConfirmation("RIDE STOPPED", "STANDBY");
             Serial.println("[BUTTON] Button 2 Pressed -> STOPPING Live Sharing!");
           }
         }
@@ -919,11 +919,20 @@ void readButtons(uint32_t now) {
         if (i == 0) {
           if (!button.holdHandled && pressDuration >= 40) {
             if (!sharingActive) {
-              sharingActive = true;
-              pendingActiveSync = true;
-              triggerBuzzerChirp(1, 30); // Instant tactile button feedback
-              lcdConfirmation("START SHARING", "Syncing...");
-              Serial.println("[BUTTON] Button 1 Short Click -> STARTING Live Sharing!");
+              // STRICT GATE: Wi-Fi MUST be connected before sharing can start
+              if (WiFi.status() != WL_CONNECTED) {
+                triggerBuzzerChirp(1, 40); // 1 short warning pip
+                lcdConfirmation("CANNOT SHARE", "WiFi Not Ready!");
+                Serial.println("[BUTTON] Start Sharing REJECTED: WiFi not connected!");
+              } else {
+                sharingActive = true;
+                pendingActiveSync = true;
+                page = PAGE_GPS_LIVE;
+                pageSince = now;
+                triggerBuzzerChirp(1, 30); // Instant tactile button feedback
+                lcdConfirmation("START SHARING", "Syncing Cloud...");
+                Serial.println("[BUTTON] Button 1 Short Click -> STARTING Live Sharing!");
+              }
             } else {
               Serial.println("[BUTTON] Button 1 Short Click ignored (Sharing already Active). Use Button 2 to Stop.");
             }
@@ -931,7 +940,6 @@ void readButtons(uint32_t now) {
         }
 
         button.holdHandled = false;
-        showPage(BUTTONS);
       }
     } else {
       // Button remains continuously held down
@@ -1009,7 +1017,7 @@ void setup() {
 
   // Turn ON Red Standby LED (GPIO 19) on boot
   digitalWrite(LED_RED, HIGH);
-  showPage(LCD_INFO);
+  showPage(PAGE_GPS_LIVE);
   refreshLcd(millis());
 
   // 1 gentle boot chirp
