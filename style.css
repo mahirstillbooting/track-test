@@ -931,12 +931,21 @@ html, body {
     font-size: 0.88rem;
   }
 
+  .trip-card-footer {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
   .trip-meta-tags {
     font-size: 0.7rem;
     flex-wrap: wrap;
     gap: 6px 10px;
     flex: 1;
     min-width: 0;
+  }
+
+  .trip-footer-actions {
+    margin-left: auto;
   }
 
   .btn-view-route {
