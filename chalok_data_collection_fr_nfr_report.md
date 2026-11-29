@@ -15,12 +15,69 @@ Before setting rigid, automated algorithmic boundaries for driver evaluation, th
 Once sufficient empirical data is collected, the system transitions to a composite **Poor Driving Meter (Reckless Driving Index - RDI)** that scores driver behavior in real-time.
 
 ```mermaid
-flowchart LR
-    A["ESP32 Tracker\n(MPU-6050 + NEO-M8N)"] -->|"MQTT / Firebase\n(10-20 Hz Kinematics)"| B["Admin Kinematic Lab\n(Configurable Toggles)"]
-    B -->|"Field CSV Export"| C["Data Analysis &\nThreshold Calibration"]
-    C -->|"Empirical Boundaries"| D["Poor Driving Meter\n(100 - Penalties)"]
-    D -->|"Safety Score & Badges"| E["Rider & Admin App"]
+flowchart TD
+    subgraph EdgeDevice ["ESP32 On-Vehicle Unit"]
+        Sensors["MPU-6050 + NEO-M8N\n(10 Hz Sampling / 100ms)"] --> Buffer["Windowed Peak Aggregator\n(Tracks Max Brake, Bump, Tilt)"]
+        Sensors -->|"Instant SPI Write\n(< 2ms latency, < 10mA)"| MicroSD[("MicroSD Black Box\n(/chalok_log.csv @ 10 Hz)")]
+        Buffer -->|"Every 3.0s Cloud Pulse\n(~3% Radio Duty Cycle)"| ModemTX["Wi-Fi / Modem Radio\n(Zero Overheating / Low Power)"]
+    end
+    
+    ModemTX -->|"Paced Telemetry Payload\n+ 3s Window Peaks"| CloudRTDB["Firebase Realtime Database"]
+    CloudRTDB -->|"Live Stream"| AdminLab["Admin Kinematic Lab &\nPoor Driving Meter"]
+    MicroSD -->|"Full-Fidelity Offline CSV"| PythonAnalysis["Deep ML / Thesis Analytics\n(Zero Lost Micro-Spikes)"]
 ```
+
+---
+
+## 1.1 Dual-Rate Telemetry & Thermal Architecture: The MicroSD Black Box Solution
+
+### The Core Problem: The 3-Second Cloud Transmission Blind Spot
+In vehicular telemetry, kinematic events occur rapidly:
+* **Pothole Impacts:** Last $50\text{–}150\text{ ms}$.
+* **Speed Breaker Crests:** Last $400\text{–}900\text{ ms}$.
+* **Hard Emergency Braking:** Reaches peak deceleration within $600\text{–}1200\text{ ms}$.
+
+If the ESP32 only transmits a snapshot to Firebase every 3.0 seconds, **any harsh maneuver occurring between $t = 0.5\text{s}$ and $t = 2.5\text{s}$ will be completely missed or severely flattened by the cloud stream.**
+
+However, attempting to transmit over Wi-Fi/Cellular at 10 Hz (every 100ms) introduces fatal hardware flaws:
+1. **Severe Modem Overheating:** The Wi-Fi RF power amplifier runs at 100% duty cycle, dissipating continuous heat and driving PCB temperatures past $65\text{–}75^\circ\text{C}$.
+2. **Extreme Battery Drain:** Continuous RF transmission consumes $180\text{–}260\text{ mA}$, depleting vehicle battery reserves within hours.
+3. **Network Congestion & Packet Stalls:** Rapid HTTP requests saturate cellular modems, causing FreeRTOS task watchdog panics.
+
+### The Engineering Solution: Dual-Rate Hybrid Architecture
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│                        ESP32 HYBRID TELEMATRICS                        │
+│                                                                        │
+│   [High-Speed MPU-6050 & GPS]                                          │
+│              │                                                         │
+│              ├──▶ [10 Hz SPI MicroSD Write]                            │
+│              │    • Power: < 10 mA (Negligible)                        │
+│              │    • Latency: < 2 ms (Non-blocking)                     │
+│              │    • Zero Heat: Cool storage                            │
+│              │    • 100% Time-Series Fidelity (True Black Box)         │
+│              │                                                         │
+│              └──▶ [Sliding-Window Peak Aggregator]                     │
+│                   • Tracks Peak Decel, Max Bump & Lean Tilt            │
+│                   • Pushes every 3.0 seconds to Cloud                  │
+│                   • Radio Duty Cycle: ~3% (Cool Modem / 80% Power Cut) │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+1. **Local Edge Black Box (MicroSD @ 10 Hz / 100ms):**
+   * Instantaneously appends raw 6-DoF acceleration ($A_x, A_y, A_z$), inclination (Roll, Pitch, Tilt), and GPS coordinates to `/chalok_log.csv`.
+   * SPI write consumes $< 10\text{ mA}$ for under $2\text{ ms}$, generating zero RF heat and zero battery strain.
+   * Provides unbreakable ground-truth data for academic thesis evaluation and ML model training.
+2. **Windowed Peak Cloud Telemetry (Paced @ 3.0s):**
+   * The ESP32 continuously evaluates sensor samples during the 3-second gap, recording:
+     * `peakDecelG`: Maximum negative braking force detected within the 3s window.
+     * `peakBumpG`: Maximum vertical spike detected within the 3s window.
+     * `maxTiltDeg`: Deepest cornering lean angle detected within the 3s window.
+   * Every 3.0 seconds, the Wi-Fi radio wakes up, transmits the current position **plus the 3-second peak event summary**, and immediately idles.
+   * **Result:** The live cloud dashboard detects every single hard brake and speed bump without needing high-frequency radio transmissions.
+3. **Dead-Zone Immunity (Tunnel / Signal Loss Tolerance):**
+   * When driving through an underpass or cellular dead zone, cloud transmission pauses gracefully. The MicroSD card continues recording 100% of telemetry uninterrupted.
 
 ---
 
@@ -59,23 +116,35 @@ flowchart LR
   * The system shall allow single-click export of either an individual test run or the entire dataset as standard RFC 4180 CSV files containing:
     `timestamp_ms, relative_time_s, ax_g, ay_g, az_g, tilt_deg, roll_deg, pitch_deg, speed_kmh, latitude, longitude, event_label`.
 
+* **FR-6: MicroSD High-Frequency Edge Black Box Logging**
+  * The ESP32 tracker shall automatically mount and log to an on-board MicroSD card whenever live ride sharing is activated.
+  * Every sensor read ($5\text{–}10\text{ Hz}$) shall append directly to a persistent CSV file (`/chalok_log.csv`) on the SD card, recording millisecond-level telemetry without downsampling.
+  * If the MicroSD card is absent or unmounted, the firmware shall gracefully continue cloud transmission without stalling or throwing unhandled exceptions.
+
+* **FR-7: 3-Second Windowed Peak Synthesis**
+  * During the 3.0-second cloud broadcast interval, the ESP32 shall maintain sliding peak registers tracking:
+    1. Maximum negative longitudinal acceleration ($A_{z,\min}$ braking peak).
+    2. Maximum vertical shock deviation ($|A_x - 1.0g|$ bump peak).
+    3. Maximum lean/tilt angle ($\text{Tilt}_{\max}$).
+  * These peak values shall be transmitted within the 3.0-second Firebase telemetry payload, ensuring that the cloud dashboard captures high-g events even if they resolved between transmission intervals.
+
 ---
 
 ### Phase 2: Poor Driving Meter / Reckless Driving Index (Production Phase)
 
-* **FR-6: Real-time Trip Safety Scoring (100-Point Model)**
+* **FR-8: Real-time Trip Safety Scoring (100-Point Model)**
   * Every trip starts with an initial score of `100.0`.
   * Minor, moderate, and severe violations deduct points according to a weighted penalty rubric.
   * Trips maintaining safe driving over sustained periods earn slow score recovery (+1 point per 5 minutes of clean driving, up to 100).
 
-* **FR-7: Safety Tier Classification**
+* **FR-9: Safety Tier Classification**
   * The meter translates the score into 4 intuitive categories:
     * **90 – 100:** *Smooth & Safe* (Green)
     * **75 – 89:** *Moderate / Acceptable* (Blue)
     * **50 – 74:** *Aggressive Driving* (Orange / Amber)
     * **Below 50:** *Reckless Driving Alert* (Red / Flashing)
 
-* **FR-8: Event Geotagging & Trip Replay**
+* **FR-10: Event Geotagging & Trip Replay**
   * When a violation triggers, its exact GPS location, peak sensor values, and snapshot speed shall be pinned as interactive markers along the journey route on the map.
 
 ---
@@ -100,7 +169,13 @@ flowchart LR
 * **NFR-5: Noise Cancellation & Local Road Adaptability**
   * The system must distinguish between engine high-frequency vibration ($>15\text{ Hz}$) and human driving maneuvers ($0.5\text{–}3\text{ Hz}$) via a software low-pass filter (EMA - Exponential Moving Average).
 
----
+* **NFR-6: Modem Thermal Dissipation & Radio Duty Cycle**
+  * Wi-Fi / cellular radio duty cycle shall remain below $5\%$ during continuous ride tracking.
+  * PCB ambient operating temperature rise shall not exceed $+5^\circ\text{C}$ over ambient during continuous 4-hour operation, eliminating thermal throttling.
+
+* **NFR-7: MicroSD Non-blocking Write Reliability**
+  * SPI bus communication to the MicroSD card must execute in under $3\text{ ms}$ per row append.
+  * Sudden vehicle power loss must not corrupt pre-existing historical CSV logs; file buffers shall flush periodically every $2000\text{ ms}$.
 
 ## 4. How to Analyze Your Data After Collection
 
