@@ -67,8 +67,14 @@ let tripSession = {
 
 // Trips History Cache & Pagination / Search / Sort State
 let tripsHistoryCache = {};
+try {
+  const cachedTrips = localStorage.getItem('chalok_trips_cache');
+  if (cachedTrips) {
+    tripsHistoryCache = JSON.parse(cachedTrips) || {};
+  }
+} catch (e) {}
 let tripsCurrentPage = 1;
-const tripsPerPage = 5;
+let tripsPerPage = 5;
 let tripsSearchQuery = '';
 let tripsSortOrder = 'latest'; // 'latest' or 'oldest'
 let tripsDebounceTimer = null;
@@ -702,6 +708,9 @@ function setupFirebaseListeners() {
   // D. Trips History Listener (history/)
   db.ref('history').on('value', (snap) => {
     tripsHistoryCache = snap.val() || {};
+    try {
+      localStorage.setItem('chalok_trips_cache', JSON.stringify(tripsHistoryCache));
+    } catch (e) {}
     renderTripsList(tripsHistoryCache);
   });
 }
@@ -744,6 +753,7 @@ function handleRideEnded() {
       };
 
       // Reset recording state immediately so active recorder never lingers
+      clearActiveTripBackup();
       isRecordingTrip = false;
       tripSession.points = [];
       tripSession.totalDistMeters = 0;
@@ -764,6 +774,7 @@ function handleRideEnded() {
       });
     } else {
       // Discard incomplete session
+      clearActiveTripBackup();
       isRecordingTrip = false;
       tripSession.points = [];
       tripSession.totalDistMeters = 0;
@@ -816,11 +827,31 @@ function updateAdminRecordingUI() {
   }
 }
 
+function persistActiveTripBackup() {
+  try {
+    if (isRecordingTrip && tripSession.points && tripSession.points.length > 0) {
+      localStorage.setItem('chalok_active_trip_backup', JSON.stringify({
+        startTime: tripSession.startTime,
+        totalDistMeters: tripSession.totalDistMeters,
+        points: tripSession.points,
+        lastCoord: tripSession.lastRecordedCoord
+      }));
+    }
+  } catch (e) {}
+}
+
+function clearActiveTripBackup() {
+  try {
+    localStorage.removeItem('chalok_active_trip_backup');
+  } catch (e) {}
+}
+
 function handleTripPointRecording(lat, lng) {
   if (!tripSession.lastRecordedCoord) {
     tripSession.lastRecordedCoord = { lat, lng };
     tripSession.points.push({ lat, lng, timestamp: Date.now(), speed: currentSpeedKmh });
     updateActivePolyline();
+    persistActiveTripBackup();
     return;
   }
 
@@ -843,6 +874,7 @@ function handleTripPointRecording(lat, lng) {
     document.getElementById('liveTripPoints').innerHTML = `${tripSession.points.length} <small>pts</small>`;
 
     updateActivePolyline();
+    persistActiveTripBackup();
   }
 }
 
@@ -868,6 +900,43 @@ function setupAdminRecordingControls() {
   const btnEnd = document.getElementById('btnEndRecording');
   const btnCancel = document.getElementById('btnCancelRecording');
   const timerEl = document.getElementById('recordingTimer');
+
+  // Mobile Lock-Screen & Reload Recovery
+  try {
+    const rawBackup = localStorage.getItem('chalok_active_trip_backup');
+    if (rawBackup) {
+      const backup = JSON.parse(rawBackup);
+      if (backup && backup.startTime && (Date.now() - backup.startTime) < 4 * 3600 * 1000 && backup.points && backup.points.length > 0) {
+        tripSession.startTime = backup.startTime;
+        tripSession.totalDistMeters = backup.totalDistMeters || 0;
+        tripSession.points = backup.points || [];
+        tripSession.lastRecordedCoord = backup.lastCoord || null;
+        isRecordingTrip = true;
+
+        clearInterval(tripSession.timerInterval);
+        tripSession.timerInterval = setInterval(() => {
+          const elapsedSec = Math.floor((Date.now() - tripSession.startTime) / 1000);
+          const hrs = String(Math.floor(elapsedSec / 3600)).padStart(2, '0');
+          const mins = String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, '0');
+          const secs = String(elapsedSec % 60).padStart(2, '0');
+          if (timerEl) timerEl.textContent = `${hrs}:${mins}:${secs}`;
+        }, 1000);
+
+        updateAdminRecordingUI();
+        const distKm = (tripSession.totalDistMeters / 1000).toFixed(2);
+        const distEl = document.getElementById('liveTripDist');
+        const ptsEl = document.getElementById('liveTripPoints');
+        if (distEl) distEl.innerHTML = `${distKm} <small>km</small>`;
+        if (ptsEl) ptsEl.innerHTML = `${tripSession.points.length} <small>pts</small>`;
+        if (map) updateActivePolyline();
+        console.log(`[MOBILE RECOVERY] Resumed active journey session with ${tripSession.points.length} points.`);
+      } else {
+        clearActiveTripBackup();
+      }
+    }
+  } catch (e) {
+    console.warn("Could not restore trip backup:", e);
+  }
 
   // Start Trip Recording
   btnStart.addEventListener('click', () => {
@@ -902,6 +971,8 @@ function setupAdminRecordingControls() {
       updateActivePolyline();
     }
 
+    persistActiveTripBackup();
+
     // Start Running Timer
     clearInterval(tripSession.timerInterval);
     tripSession.timerInterval = setInterval(() => {
@@ -923,6 +994,7 @@ function setupAdminRecordingControls() {
     }
 
     clearInterval(tripSession.timerInterval);
+    clearActiveTripBackup();
     const durationSeconds = Math.max(1, Math.floor((Date.now() - tripSession.startTime) / 1000));
     const distanceKm = parseFloat((tripSession.totalDistMeters / 1000).toFixed(2));
     const now = new Date();
@@ -982,6 +1054,7 @@ function setupAdminRecordingControls() {
   btnCancel.addEventListener('click', () => {
     if (confirm("Discard this trip recording session?")) {
       clearInterval(tripSession.timerInterval);
+      clearActiveTripBackup();
       isRecordingTrip = false;
       tripSession.points = [];
       tripSession.totalDistMeters = 0;
@@ -1012,10 +1085,17 @@ function formatDuration(totalSeconds) {
 function reloadJourneysPage() {
   return db.ref('history').once('value').then(snap => {
     tripsHistoryCache = snap.val() || {};
+    try {
+      localStorage.setItem('chalok_trips_cache', JSON.stringify(tripsHistoryCache));
+    } catch (e) {}
     renderTripsList(tripsHistoryCache);
     return tripsHistoryCache;
   }).catch(err => {
-    console.warn("Reload journeys failed, using cache:", err);
+    console.warn("Reload journeys failed, using offline cache:", err);
+    try {
+      const cached = localStorage.getItem('chalok_trips_cache');
+      if (cached) tripsHistoryCache = JSON.parse(cached) || {};
+    } catch (e) {}
     renderTripsList(tripsHistoryCache);
     return tripsHistoryCache;
   });
@@ -1940,6 +2020,30 @@ function saveKinematicsRunsToStorage() {
   }
 }
 
+// Bi-directional Cloud Sync: Ensures test runs taken on PC appear on smartphones and vice versa
+function syncKinematicsWithFirebase() {
+  db.ref('kinematics_runs').on('value', (snap) => {
+    const cloudData = snap.val();
+    if (cloudData) {
+      const cloudList = Object.keys(cloudData).map(k => cloudData[k]);
+      const runMap = new Map();
+      cloudList.forEach(r => {
+        if (r && r.id) runMap.set(r.id, r);
+      });
+      // Merge any local-only runs to cloud so all historical runs are saved
+      kinRunsHistory.forEach(r => {
+        if (r && r.id && !runMap.has(r.id)) {
+          runMap.set(r.id, r);
+          db.ref('kinematics_runs/' + r.id).set(r).catch(() => {});
+        }
+      });
+      kinRunsHistory = Array.from(runMap.values()).sort((a, b) => (b.startTime || 0) - (a.startTime || 0));
+      saveKinematicsRunsToStorage();
+      renderKinematicsRuns();
+    }
+  });
+}
+
 function updateKinematicsStandbyStatus() {
   const badge = document.getElementById('kinDeviceLinkBadge');
   const btnRecord = document.getElementById('btnToggleKinRecord');
@@ -2256,9 +2360,12 @@ function stopKinematicsRecording() {
     }
   };
 
-  // Prepend new run to history and save
+  // Prepend new run to history, save to local storage, and sync to Firebase Cloud
   kinRunsHistory.unshift(newRun);
   saveKinematicsRunsToStorage();
+  db.ref('kinematics_runs/' + newRun.id).set(newRun).catch(err => {
+    console.warn("Cloud sync of kinematic run pending/failed:", err);
+  });
   kinCurrentPage = 1; // reset to first page so new run is instantly in view
   renderKinematicsRuns();
 
@@ -2493,6 +2600,7 @@ function deleteKinematicsRun(runId) {
   if (!confirm("Are you sure you want to delete this recorded test run?")) return;
   kinRunsHistory = kinRunsHistory.filter(r => r.id !== runId);
   saveKinematicsRunsToStorage();
+  db.ref('kinematics_runs/' + runId).remove().catch(() => {});
   if (activeModalRunId === runId) {
     closeKinRunModal();
   }
@@ -2587,6 +2695,7 @@ function clearAllKinematicsRuns() {
   kinRunsHistory = [];
   closeKinRunModal();
   saveKinematicsRunsToStorage();
+  db.ref('kinematics_runs').remove().catch(() => {});
   kinCurrentPage = 1;
   renderKinematicsRuns();
 }
@@ -2718,6 +2827,7 @@ function setupKinematicsEventListeners() {
 
 function initKinematicsLab() {
   loadKinematicsRunsFromStorage();
+  syncKinematicsWithFirebase();
 
   let savedManeuver = 'speed_breaker';
   let savedFilter = 'current';
