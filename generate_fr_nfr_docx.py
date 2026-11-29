@@ -117,7 +117,7 @@ def build_docx():
     COLOR_GREEN = RGBColor(16, 185, 129)     # #10B981 Emerald
     COLOR_RED = RGBColor(225, 29, 72)        # #E11D48 Rose
 
-    # Styles
+    # Base Normal Style
     normal_style = doc.styles['Normal']
     normal_style.font.name = 'Calibri'
     normal_style.font.size = Pt(11)
@@ -147,17 +147,6 @@ def build_docx():
         run.font.color.rgb = COLOR_DARK
         return p
 
-    def add_h3(text):
-        p = doc.add_paragraph()
-        p.paragraph_format.space_before = Pt(8)
-        p.paragraph_format.space_after = Pt(2)
-        p.paragraph_format.keep_with_next = True
-        run = p.add_run(text)
-        run.font.bold = True
-        run.font.size = Pt(11)
-        run.font.color.rgb = COLOR_PRIMARY
-        return p
-
     def add_bullet(lead_bold, rest_text):
         p = doc.add_paragraph(style='List Bullet')
         p.paragraph_format.space_before = Pt(1)
@@ -183,7 +172,7 @@ def build_docx():
 
     sub_p = doc.add_paragraph()
     sub_p.paragraph_format.space_after = Pt(10)
-    srun = sub_p.add_run("Functional & Non-Functional Requirements, Dual-Rate MicroSD Edge Architecture, and Data Analysis Methodology for Driver Behavior Modeling")
+    srun = sub_p.add_run("Functional & Non-Functional Requirements, Dual-Rate MicroSD Edge Architecture, and Dynamic Admin-Configurable Driving Meter")
     srun.font.size = Pt(11)
     srun.font.italic = True
     srun.font.color.rgb = COLOR_MUTED
@@ -207,10 +196,10 @@ def build_docx():
     p.add_run(
         "Project Chalok incorporates a 6-DOF (Degree of Freedom) inertial measurement system (MPU-6050 accelerometer/gyroscope) "
         "coupled with high-precision GNSS tracking (u-blox NEO-M8N). Before deploying rigid algorithmic thresholds for driver "
-        "reprimand, the platform features a Kinematic Motion Lab & Data Logger within the Admin portal. This allows administrators "
+        "evaluation, the platform features a Kinematic Motion Lab & Data Logger within the Admin portal. This allows administrators "
         "to configure active surveillance filters, gather empirical field telemetry across diverse road conditions, calibrate sensitivity "
-        "parameters, and export RFC 4180 labeled datasets for machine learning. Once empirical baselines are proven, the system activates "
-        "the Poor Driving Meter (Reckless Driving Index - RDI) to compute real-time safety scores."
+        "parameters, and export RFC 4180 labeled datasets for machine learning. All detection thresholds, axis orientations, and scoring "
+        "rules remain completely uncommitted until calibrated against real-world test runs."
     )
 
     # ==========================================
@@ -259,9 +248,9 @@ def build_docx():
     add_h1("2. Functional Requirements (FR) — Plain English")
 
     add_h2("Phase 1: Configurable Data Collection & Calibration (Current Phase)")
-    add_bullet("FR-1: Configurable Event Surveillance — ", "The Admin portal shall provide independent ON/OFF toggles and sensitivity sliders for the 4 primary maneuvers: Hard Braking, Speed Breakers/Bumps, Steep Turns/Swerve, and Overspeeding. Disabling a toggle ignores trigger alerts while retaining raw background data logging.")
-    add_bullet("FR-2: Dynamic Threshold Adjustment — ", "Admins can configure detection thresholds directly from the UI without flashing firmware (Hard Braking: -0.15g to -0.80g; Bump Impulse: +0.20g to +1.00g; Turn Tilt: 10.0° to 45.0°; Speed Limit: 20 to 80 km/h).")
-    add_bullet("FR-3: Live Kinematic Sensor HUD — ", "The Admin view shall render a real-time, low-latency telemetry HUD displaying Ax (Heave), Ay (Sway), Az (Surge), Pitch, Roll, and GPS speed, flashing visual color alerts (Amber → Red) whenever a threshold is breached.")
+    add_bullet("FR-1: Configurable Event Surveillance & Dynamic Axis Mapping — ", "The Admin portal provides independent ON/OFF toggles and sensitivity sliders for all monitored maneuvers. Because hardware mounting orientation varies across vehicles (e.g. flat under a seat, on a vertical frame), the system does NOT assume fixed directional axes. Admins configure which physical sensor axis (X, Y, or Z) maps to forward/backward surge, lateral sway/turn, or vertical heave/bump.")
+    add_bullet("FR-2: Dynamic, Uncommitted Threshold Calibration — ", "All numerical thresholds (e.g. -0.35g, 22.0°, 45 km/h) are provisional placeholders for initial testing and are NOT fixed or hardcoded. Admins can configure, calibrate, and save trigger thresholds in the cloud configuration based on empirical vehicle test results.")
+    add_bullet("FR-3: Live Kinematic Sensor HUD — ", "The Admin view shall render a real-time, low-latency telemetry HUD displaying Ax, Ay, Az, Pitch, Roll, and GPS speed, flashing visual color alerts (Amber → Red) whenever a configured threshold is breached.")
     add_bullet("FR-4: Labeled Session Recording & Tabular History — ", "Admins can record individual maneuver runs (e.g. 'Speed Breaker Run #4'). Stored runs are paginated, sortable (Latest/Oldest), and filterable.")
     add_bullet("FR-5: Open CSV Dataset Export — ", "The system provides 1-click export of single runs or the entire dataset as standard RFC 4180 CSV files containing timestamp_ms, relative_time_s, ax_g, ay_g, az_g, tilt_deg, roll_deg, pitch_deg, speed_kmh, latitude, longitude, event_label.")
     add_bullet("FR-6: MicroSD High-Frequency Edge Black Box Logging — ", "The ESP32 tracker automatically mounts and streams 10 Hz time-series data to an on-board MicroSD card (/chalok_log.csv) whenever sharing is active. If the SD card is absent, firmware falls back gracefully to cloud-only mode.")
@@ -308,6 +297,12 @@ def build_docx():
 
     add_h2("Event Disambiguation Matrix (Distinguishing Maneuvers on Local Roads)")
     
+    axis_runs = [
+        ("Directional Axes Are Not Hardcoded:\n", True, False, COLOR_PRIMARY),
+        ("The axes listed below are illustrative conventions. The true physical direction of axes depends on how the tracker box is physically positioned on the vehicle frame (under seat, flat, or vertical bulkhead). All directional mappings are fully configurable by administrators in the application.", False, False, COLOR_DARK)
+    ]
+    add_callout(doc, axis_runs, border_color="4F46E5", bg_color="EEF2FF", title="DIRECTIONAL AXIS MAPPING NOTE")
+
     # Table: Disambiguation Matrix
     dis_table = doc.add_table(rows=5, cols=5)
     dis_table.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -317,10 +312,10 @@ def build_docx():
     format_table_header(dis_table.rows[0], col_w, headers, bg_hex="4F46E5")
     
     data_rows = [
-        ["Primary Axis", "Longitudinal (Az)", "Vertical (Ax) + Pitch", "Vertical (Ax) Spike", "Lateral (Ay) + Roll"],
+        ["Vehicle Motion", "Longitudinal Surge", "Vertical Heave + Pitch", "Sharp Vertical Jolt", "Lateral Sway + Tilt"],
         ["Speed Change", "Rapid Drop (Δv > 15 km/h)", "Moderate Drop (Δv < 8 km/h)", "Minimal / Unaltered", "Maintained or Accelerating"],
         ["Duration", "Long (1.5 – 3.0 s)", "Medium (0.6 – 1.5 s)", "Ultra-short (0.05 – 0.2 s)", "Medium (1.0 – 2.5 s)"],
-        ["Pitch Signature", "Nose drops downward", "Nose up, crest, then down", "Sharp downward drop", "Neutral pitch, heavy roll"]
+        ["Chassis Signature", "Front nose drops down", "Nose up, crest, then down", "Sharp downward drop", "Centripetal lean / roll"]
     ]
     for idx, row_vals in enumerate(data_rows):
         format_table_data_row(dis_table.rows[idx+1], col_w, row_vals, is_alt=(idx % 2 == 1))
@@ -330,26 +325,37 @@ def build_docx():
     # ==========================================
     # 5. POOR DRIVING METER ALGORITHM
     # ==========================================
-    add_h1("5. Poor Driving Meter: Algorithmic Architecture")
+    add_h1("5. Poor Driving Meter: 100% Admin-Configurable Scoring Engine")
+    
+    config_runs = [
+        ("Fully Configurable Architecture:\n", True, False, COLOR_PRIMARY),
+        ("The parameters that decide driving poorness are NOT hardcoded or fixed. Administrators retain complete control over: "
+         "(1) Which parameters affect the score (e.g. toggle Hard Brakes, Speed Breakers, Steep Turns, Overspeeding ON/OFF); "
+         "(2) Penalty Weights & Point Deductions; "
+         "(3) Trigger Thresholds calibrated per vehicle type (Electric Rickshaws, Motorcycles, Vans); and "
+         "(4) Axis Orientation mapping.", False, False, COLOR_DARK)
+    ]
+    add_callout(doc, config_runs, border_color="4F46E5", bg_color="EEF2FF", title="ADMIN-CONFIGURABLE SCORING NOTICE")
+
     p = doc.add_paragraph()
     p.add_run(
-        "The Reckless Driving Index (RDI) computes an objective, transparent safety score from 0 to 100 for each trip:\n\n"
+        "The customizable Reckless Driving Index (RDI) computes an objective, transparent safety score from 0 to 100:\n\n"
         "Trip Safety Score = 100 - SUM( Weight_type * Severity_factor * Speed_multiplier ) + Recovery_bonus"
     )
 
-    add_h2("Violation Penalty Rubric")
-    pen_table = doc.add_table(rows=6, cols=4)
+    add_h2("Customizable Penalty Weights Template (Admin Configurable)")
+    pen_table = doc.add_table(rows=6, cols=5)
     pen_table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    col_w_pen = [Inches(1.8), Inches(1.8), Inches(1.1), Inches(1.7)]
-    pen_headers = ["Violation Event", "Severity Threshold", "Penalty", "Multiplier Condition"]
+    col_w_pen = [Inches(1.6), Inches(1.7), Inches(1.0), Inches(1.5), Inches(1.2)]
+    pen_headers = ["Parameter", "Configurable Threshold", "Penalty", "Multiplier Condition", "Status Toggle"]
     format_table_header(pen_table.rows[0], col_w_pen, pen_headers, bg_hex="1E293B")
 
     pen_data = [
-        ["Hard Braking", "Deceleration > 0.40g", "-4 pts", "× 1.5 if speed > 40 km/h"],
-        ["Severe Hard Braking", "Deceleration > 0.65g", "-8 pts", "Emergency lockup penalty"],
-        ["Steep Turn / Swerve", "Tilt > 25.0° or Lat > 0.40g", "-6 pts", "× 2.0 if speed > 35 km/h"],
-        ["Speed Breaker Impact", "Vertical > 0.60g while speeding", "-3 pts", "Ignored if speed < 15 km/h"],
-        ["Overspeeding", "Per 10s continuous block over limit", "-2 pts", "Escalates with Δv_overspeed"]
+        ["Hard Braking", "Deceleration > 0.40g", "-4 pts", "× 1.5 if speed > 40 km/h", "Active / Off"],
+        ["Severe Hard Braking", "Deceleration > 0.65g", "-8 pts", "Emergency lockup penalty", "Active / Off"],
+        ["Steep Turn / Swerve", "Tilt > 25.0° or Lat > 0.40g", "-6 pts", "× 2.0 if speed > 35 km/h", "Active / Off"],
+        ["Speed Breaker Shock", "Vertical > 0.60g while speeding", "-3 pts", "Ignored if speed < 15 km/h", "Active / Off"],
+        ["Overspeeding", "Per 10s continuous block over limit", "-2 pts", "Escalates with Δv_overspeed", "Active / Off"]
     ]
     for idx, row_vals in enumerate(pen_data):
         format_table_data_row(pen_table.rows[idx+1], col_w_pen, row_vals, is_alt=(idx % 2 == 1))
@@ -372,11 +378,11 @@ def build_docx():
     p = doc.add_paragraph()
     p.add_run(
         "The Admin Kinematic Lab page operates with the following user journey:\n"
-        "1. Driver & Vehicle Selector: Admin selects an active vehicle profile (e.g. Driver #01 - Bike A).\n"
-        "2. Configuration Drawer: 4 independent toggles enable/disable Hard Brakes, Speed Breakers, Steep Turns, and Overspeeding, each with continuous threshold adjustment sliders.\n"
+        "1. Driver & Vehicle Profile Selector: Admin selects an active vehicle profile (e.g. Driver #04 - EasyBike A).\n"
+        "2. Dynamic Configuration Drawer: Fully configurable toggles and sliders for Hard Brakes, Speed Breakers, Steep Turns, and Overspeeding, plus Axis Mapping dropdowns (Surge, Sway, Heave → X, Y, Z).\n"
         "3. Dual-View Calibration Stage: The left panel provides physical maneuver instructions and session recording controls; the right panel renders low-latency live telemetry HUD gauges.\n"
         "4. Live Incident Stream: Real-time ticker logs breach events with exact timestamps, peak g-forces, and GPS coordinates.\n"
-        "5. Unified Action Bar: 1-click Export CSV for thesis datasets, and Sync Config to push modified thresholds over the air."
+        "5. Unified Action Bar: 1-click Export CSV to extract test datasets, and Save Profile Config to store calibrated thresholds in the cloud database (/tracker/config)."
     )
 
     output_path = r"E:\track-test\chalok_data_collection_fr_nfr_report.docx"

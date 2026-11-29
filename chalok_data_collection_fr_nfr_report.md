@@ -85,20 +85,22 @@ However, attempting to transmit over Wi-Fi/Cellular at 10 Hz (every 100ms) intro
 
 ### Phase 1: Configurable Data Collection & Calibration (Current Phase)
 
-* **FR-1: Configurable Event Surveillance**
-  * The Admin portal shall provide individual ON/OFF toggles and sensitivity sliders for the 4 primary kinematic maneuvers:
-    1. **Hard Braking** (Longitudinal deceleration)
-    2. **Speed Breakers & Road Anomalies** (Vertical heave & pitch oscillation)
-    3. **Steep / Reckless Turning** (Lateral roll & centripetal tilt)
-    4. **Overspeeding** (GPS velocity vs. road class threshold)
+* **FR-1: Configurable Event Surveillance & Dynamic Axis Mapping**
+  * The Admin portal shall provide individual ON/OFF toggles and sensitivity sliders for all monitored maneuvers:
+    1. **Hard Braking / Deceleration**
+    2. **Speed Breakers & Road Anomalies**
+    3. **Steep / Reckless Turning & Cornering**
+    4. **Overspeeding**
+  * **Uncommitted Axis Mapping:** Because hardware mounting orientation varies (e.g., horizontal under a seat, vertical on a frame), the system shall NOT assume fixed directional axes. Admins can configure which physical sensor axis ($X, Y, \text{or } Z$) maps to vehicle surge (forward/backward), sway (lateral turn), or heave (vertical bump).
   * If a monitor is toggled OFF, the system shall ignore trigger events for that class while continuing raw sensor logging.
 
-* **FR-2: Dynamic Threshold Adjustment**
-  * Admins shall be able to modify detection thresholds directly from the UI without flashing firmware:
-    * *Braking Threshold:* Default `-0.35g` (Adjustable `-0.15g` to `-0.80g`).
-    * *Bump Impulse Threshold:* Default `+0.45g` vertical delta (Adjustable `+0.20g` to `+1.00g`).
-    * *Tilt / Turn Threshold:* Default `22.0°` (Adjustable `10.0°` to `45.0°`).
-    * *Speed Limit:* Default `45.0 km/h` (Adjustable `20.0 km/h` to `80.0 km/h`).
+* **FR-2: Dynamic, Uncommitted Threshold Calibration**
+  * **Thresholds Are Not Fixed:** All numerical thresholds (e.g., $-0.35g, 22^\circ, 45\text{ km/h}$) are provisional placeholders for initial testing and shall NOT be hardcoded.
+  * Admins shall have full freedom through the UI to configure, calibrate, and save trigger thresholds in the cloud configuration based on empirical test results:
+    * *Braking Threshold Slider:* Adjustable range (e.g., $-0.10g$ to $-0.90g$).
+    * *Bump Impulse Threshold Slider:* Adjustable range (e.g., $+0.15g$ to $+1.20g$).
+    * *Tilt / Turn Threshold Slider:* Adjustable range (e.g., $10.0^\circ$ to $50.0^\circ$).
+    * *Speed Limit Slider:* Adjustable range (e.g., $15\text{ km/h}$ to $90\text{ km/h}$).
 
 * **FR-3: Live Kinematic Sensor HUD**
   * The Admin view shall display a real-time, low-latency telemetry panel showing:
@@ -210,30 +212,41 @@ For each recorded window, calculate:
 
 ### Step 4: Disambiguation Matrix (Distinguishing Events on Local Roads)
 
+> [!NOTE]
+> **Directional Axes are Not Locked:** The axes listed below (e.g., $A_z$ longitudinal, $A_x$ vertical, $A_y$ lateral) are illustrative conventions. The true relationship between vehicle movement (forward, reverse, tilt, bump) and sensor coordinates depends on physical device mounting on the chassis and is fully configurable by administrators in the software.
+
 | Feature | Hard Brake | Speed Breaker | Pothole / Rough Patch | Steep Turn / Swerve |
 | :--- | :--- | :--- | :--- | :--- |
-| **Primary Axis** | Longitudinal ($A_z$) | Vertical ($A_x$) + Pitch ($\theta$) | Vertical ($A_x$) Spike | Lateral ($A_y$) + Roll ($\phi$) |
+| **Vehicle Motion** | Rapid Longitudinal Surge | Vertical Heave + Pitch Wave | Sharp Vertical Jolt | Lateral Sway + Centripetal Tilt |
 | **Speed Change** | Rapid Drop ($\Delta v > 15\text{ km/h}$) | Moderate Drop ($\Delta v < 8\text{ km/h}$) | Minimal / None | Maintained or Accelerating |
 | **Duration** | Long ($1.5 - 3.0\text{ s}$) | Medium ($0.6 - 1.5\text{ s}$) | Ultra-short ($0.05 - 0.2\text{ s}$) | Medium ($1.0 - 2.5\text{ s}$) |
-| **Pitch Pattern** | Nose drops down | Nose up, crest, nose down | Sharp downward dip | Neutral pitch, heavy roll |
+| **Chassis Pattern** | Front nose drops down | Front up, crest, then down | Instantaneous dip | Centripetal lean / roll |
 
 ---
 
-## 5. Poor Driving Meter: Algorithmic Architecture
+## 5. Poor Driving Meter: 100% Admin-Configurable Scoring Engine
 
-The **Reckless Driving Index (RDI)** provides an objective, transparent score:
+> [!IMPORTANT]
+> **Fully Configurable Architecture:** The parameters that decide driving poorness are **NOT hardcoded or fixed**. 
+> Administrators retain complete control over:
+> 1. **Which parameters affect the score** (e.g., toggle Hard Braking ON/OFF, Speed Breakers ON/OFF, Steep Turns ON/OFF, Overspeeding ON/OFF, or add new metrics).
+> 2. **Penalty Weights & Deductions** (how many points each violation subtracts).
+> 3. **Threshold Values** (calibrated per vehicle type such as Electric Rickshaws, Motorcycles, or Cargo Vans).
+> 4. **Axis Mapping** (configuring which sensor axis corresponds to vehicle surge, sway, or heave).
+
+The customizable **Reckless Driving Index (RDI)** template calculates an objective safety score from 0 to 100:
 
 $$\text{Trip Safety Score} = 100 - \sum_{i=1}^{k} \left( W_{\text{type}} \times S_{\text{severity}} \times M_{\text{speed}} \right) + R_{\text{recovery}}$$
 
-### Penalty Weights Table
+### Customizable Penalty Weights Template (Admin Configurable)
 
-| Violation Event | Severity Factor ($S$) | Weight ($W$) | Multiplier Condition ($M$) |
-| :--- | :--- | :--- | :--- |
-| **Hard Braking** | Deceleration $> 0.4g$ | $4$ points | $\times 1.5$ if speed $> 40\text{ km/h}$ |
-| **Severe Hard Braking**| Deceleration $> 0.65g$ | $8$ points | Emergency stop penalty |
-| **Steep Turn / Swerve**| Tilt $> 25^\circ$ or Lat $> 0.4g$ | $6$ points | $\times 2.0$ if speed $> 35\text{ km/h}$ |
-| **Speed Breaker Shock**| Vertical $> 0.6g$ while speeding | $3$ points | Ignored if speed $< 15\text{ km/h}$ |
-| **Overspeeding** | Per 10-sec block over limit | $2$ points | Increases with $\Delta v_{\text{overspeed}}$ |
+| Monitored Parameter | Admin Configurable Threshold | Configurable Penalty ($W$) | Multiplier Condition ($M$) | Status Toggle |
+| :--- | :--- | :--- | :--- | :--- |
+| **Hard Braking** | Deceleration $> 0.40g$ (Adjustable) | $-4$ points (Adjustable) | $\times 1.5$ if speed $> 40\text{ km/h}$ | `[Active / Inactive]` |
+| **Severe Hard Braking**| Deceleration $> 0.65g$ (Adjustable) | $-8$ points (Adjustable) | Emergency lockup penalty | `[Active / Inactive]` |
+| **Steep Turn / Swerve**| Tilt $> 25^\circ$ or Lat $> 0.40g$ (Adjustable) | $-6$ points (Adjustable) | $\times 2.0$ if speed $> 35\text{ km/h}$ | `[Active / Inactive]` |
+| **Speed Breaker Shock**| Vertical $> 0.60g$ while speeding | $-3$ points (Adjustable) | Ignored if speed $< 15\text{ km/h}$ | `[Active / Inactive]` |
+| **Overspeeding** | Per 10-sec block over limit | $-2$ points (Adjustable) | Increases with $\Delta v_{\text{overspeed}}$ | `[Active / Inactive]` |
 
 > [!TIP]
 > **Protecting Against Local Road Flaws (Pothole Immunity):**
@@ -243,14 +256,15 @@ $$\text{Trip Safety Score} = 100 - \sum_{i=1}^{k} \left( W_{\text{type}} \times 
 
 ## 6. Initial Admin Page Workflow
 
-1. **Driver & Vehicle Selector:** Admin selects a driver profile (e.g., `Driver #04 - Bike A`).
-2. **Configuration Drawer:** A panel with 4 switches:
-   - `[x] Monitor Hard Brakes` $\rightarrow$ Slider `[-0.35g]`
-   - `[x] Monitor Speed Breakers` $\rightarrow$ Slider `[+0.45g]`
-   - `[x] Monitor Steep Turns` $\rightarrow$ Slider `[22°]`
-   - `[x] Monitor Overspeeding` $\rightarrow$ Slider `[45 km/h]`
+1. **Driver & Vehicle Profile Selector:** Admin selects an active vehicle profile (e.g., `Driver #04 - EasyBike A`).
+2. **Dynamic Configuration Drawer:** A fully configurable control board:
+   - `[x] Monitor Hard Brakes` $\rightarrow$ Sensitivity Slider & Penalty Weight
+   - `[x] Monitor Speed Breakers` $\rightarrow$ Sensitivity Slider & Penalty Weight
+   - `[x] Monitor Steep Turns` $\rightarrow$ Sensitivity Slider & Penalty Weight
+   - `[x] Monitor Overspeeding` $\rightarrow$ Speed Limit Slider & Penalty Weight
+   - `Axis Orientation Config` $\rightarrow$ Map Surge (Forward/Back), Sway (Turn), Heave (Bump) to $X, Y, \text{or } Z$
 3. **Dual-View Stage:**
    - **Left:** Calibration & Trigger Guide (shows test steps & "Start Record" button).
    - **Right:** Real-time Telemetry Gauges with dynamic threshold marker lines.
 4. **Live Incident Log:** An auto-scrolling event ticker showing timestamped breaches as they occur.
-5. **Batch Action Bar:** One-click `Export CSV` and `Sync Config to Tracker`.
+5. **Batch Action Bar:** One-click `Export CSV` to extract test datasets, and `Save Profile Config` to store calibrated thresholds in the cloud database (`/tracker/config`).
