@@ -195,11 +195,12 @@ def build_docx():
     p = doc.add_paragraph()
     p.add_run(
         "Project Chalok incorporates a 6-DOF (Degree of Freedom) inertial measurement system (MPU-6050 accelerometer/gyroscope) "
-        "coupled with high-precision GNSS tracking (u-blox NEO-M8N). Before deploying rigid algorithmic thresholds for driver "
-        "evaluation, the platform features a Kinematic Motion Lab & Data Logger within the Admin portal. This allows administrators "
-        "to configure active surveillance filters, gather empirical field telemetry across diverse road conditions, calibrate sensitivity "
-        "parameters, and export RFC 4180 labeled datasets for machine learning. All detection thresholds, axis orientations, and scoring "
-        "rules remain completely uncommitted until calibrated against real-world test runs."
+        "coupled with high-precision GNSS tracking (u-blox NEO-M8N), exclusively engineered for Bangladeshi Electric 3-Wheeled Auto-Rickshaws (EasyBikes / Mishuk). "
+        "Because electric 3-wheelers feature a delta chassis geometry (1 front wheel, 2 rear wheels with heavy 48V battery packs under the passenger bench), "
+        "they are uniquely vulnerable to lateral rollover during sharp steering, nose-dip forward during mechanical drum braking, and intense leaf-spring shock. "
+        "Before setting rigid, automated algorithmic boundaries for driver evaluation, the platform operates in an Empirical Testing & Calibration Phase "
+        "using the Admin Kinematic Motion Lab & Data Logger. All detection thresholds, axis orientations, and scoring rules remain completely uncommitted "
+        "until calibrated against real-world test runs."
     )
 
     # ==========================================
@@ -256,10 +257,12 @@ def build_docx():
     add_bullet("FR-6: MicroSD High-Frequency Edge Black Box Logging — ", "The ESP32 tracker automatically mounts and streams 10 Hz time-series data to an on-board MicroSD card (/chalok_log.csv) whenever sharing is active. If the SD card is absent, firmware falls back gracefully to cloud-only mode.")
     add_bullet("FR-7: 3-Second Windowed Peak Synthesis — ", "During the 3.0s cloud interval, the ESP32 maintains internal sliding registers tracking peak braking deceleration, peak vertical shock, and max tilt. These peaks are embedded in the 3s cloud payload, guaranteeing that the web app detects sub-interval spikes.")
 
-    add_h2("Phase 2: Poor Driving Meter / Reckless Driving Index (Production Phase)")
-    add_bullet("FR-8: Real-Time Trip Safety Scoring (100-Point Model) — ", "Each trip initializes with a perfect score of 100.0. Penalties are deducted based on severity and velocity multipliers. Safe driving over sustained periods recovers +1 point per 5 clean minutes.")
-    add_bullet("FR-9: Safety Tier Classification — ", "The system classifies trip scores into 4 intuitive tiers: 90–100 Smooth & Safe (Green), 75–89 Moderate (Blue), 50–74 Aggressive (Amber), and Below 50 Reckless Alert (Red/Flashing).")
-    add_bullet("FR-10: Event Geotagging & Route Replay — ", "When a driving violation occurs, its GPS coordinates, peak sensor readings, and speed are pinned as interactive violation flags along the route on the Leaflet map.")
+    add_bullet("FR-8: Auto-Rickshaw Kinematic Data Analysis Engine — ", "Automated statistical analysis routines isolate 15–40 Hz e-rickshaw motor/chain rattle from genuine vehicle dynamics (0.5–3.0 Hz), compute 95th percentile anomaly boundaries, and enforce low-speed road bump immunity (≤ 15 km/h).")
+
+    add_h2("Phase 2: Finalized Poor Driving Acknowledgement Meter (Activated Post-Data Collection)")
+    add_bullet("FR-9: Finalized Poor Driving Acknowledgement Meter (100-Point Model) — ", "Only after sufficient empirical data collection (≥ 50 labeled auto-rickshaw runs) and analysis validation are complete shall the final scoring weights and equations be formally acknowledged and locked into production.")
+    add_bullet("FR-10: Safety Tier Classification — ", "The meter translates the score into 4 intuitive tiers tailored to 3-wheeler stability: 90–100 Smooth & Safe (Green), 75–89 Moderate (Blue), 50–74 Aggressive / Tip Risk (Amber), and Below 50 Reckless Alert / Severe Rollover Hazard (Red/Flashing).")
+    add_bullet("FR-11: Event Geotagging & Route Replay — ", "When a driving violation occurs, its GPS coordinates, peak sensor readings, and speed are pinned as interactive violation flags along the route on the Leaflet map.")
 
     # ==========================================
     # 3. NON-FUNCTIONAL REQUIREMENTS (NFR)
@@ -386,8 +389,13 @@ def build_docx():
     )
 
     output_path = r"E:\track-test\chalok_data_collection_fr_nfr_report.docx"
-    doc.save(output_path)
-    print(f"SUCCESS: Document created at {output_path}")
+    try:
+        doc.save(output_path)
+        print(f"SUCCESS: Document created at {output_path}")
+    except PermissionError:
+        alt_path = r"E:\track-test\chalok_data_collection_fr_nfr_report_updated.docx"
+        doc.save(alt_path)
+        print(f"NOTICE: Main file was locked by Word. Saved updated copy to {alt_path}")
 
 if __name__ == "__main__":
     build_docx()

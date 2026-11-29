@@ -8,23 +8,26 @@
 
 ## 1. Executive Summary
 
-Project Chalok incorporates a 6-DOF (Degree of Freedom) inertial measurement system (MPU-6050 accelerometer/gyroscope) coupled with high-precision GNSS tracking (u-blox NEO-M8N). 
+Project Chalok incorporates a 6-DOF (Degree of Freedom) inertial measurement system (MPU-6050 accelerometer/gyroscope) coupled with high-precision GNSS tracking (u-blox NEO-M8N), **exclusively engineered for Bangladeshi Electric 3-Wheeled Auto-Rickshaws (EasyBikes / Mishuk)**. 
 
-Before setting rigid, automated algorithmic boundaries for driver evaluation, the platform uses an **Admin Kinematic Motion Lab & Data Logger**. This tool allows administrators to configure active event filters, collect field telemetry, calibrate sensitivity thresholds, and export labeled time-series CSVs. 
+Because electric 3-wheelers feature a delta chassis geometry (1 front wheel, 2 rear wheels with heavy 48V lead-acid batteries under the passenger seat), they are uniquely vulnerable to **lateral rollover during sharp turns**, severe **nose-dip forward during mechanical braking**, and intense **leaf-spring shock on rough city streets**. Moreover, their electric drive systems introduce continuous mechanical rattle (15–40 Hz motor cogging and chain slap) that must not be confused with actual road hazards.
 
-Once sufficient empirical data is collected, the system transitions to a composite **Poor Driving Meter (Reckless Driving Index - RDI)** that scores driver behavior in real-time.
+Before setting rigid, automated algorithmic boundaries for driver reprimand, the platform operates in an **Empirical Testing & Calibration Phase** using the **Admin Kinematic Motion Lab & Data Logger**. This tool allows administrators to configure active event filters, gather high-fidelity field telemetry across Dhaka road conditions, calibrate sensitivity thresholds, and export labeled time-series CSVs. 
+
+**Only once sufficient empirical data is collected and analyzed will the platform finalize and lock in the Poor Driving Acknowledgement Meter (Reckless Driving Index - RDI)**.
 
 ```mermaid
 flowchart TD
-    subgraph EdgeDevice ["ESP32 On-Vehicle Unit"]
+    subgraph EdgeDevice ["ESP32 On-Rickshaw Unit"]
         Sensors["MPU-6050 + NEO-M8N\n(10 Hz Sampling / 100ms)"] --> Buffer["Windowed Peak Aggregator\n(Tracks Max Brake, Bump, Tilt)"]
         Sensors -->|"Instant SPI Write\n(< 2ms latency, < 10mA)"| MicroSD[("MicroSD Black Box\n(/chalok_log.csv @ 10 Hz)")]
         Buffer -->|"Every 3.0s Cloud Pulse\n(~3% Radio Duty Cycle)"| ModemTX["Wi-Fi / Modem Radio\n(Zero Overheating / Low Power)"]
     end
     
     ModemTX -->|"Paced Telemetry Payload\n+ 3s Window Peaks"| CloudRTDB["Firebase Realtime Database"]
-    CloudRTDB -->|"Live Stream"| AdminLab["Admin Kinematic Lab &\nPoor Driving Meter"]
-    MicroSD -->|"Full-Fidelity Offline CSV"| PythonAnalysis["Deep ML / Thesis Analytics\n(Zero Lost Micro-Spikes)"]
+    CloudRTDB -->|"Live Stream"| AdminLab["Admin Kinematic Lab &\nAuto-Rickshaw Test Bed"]
+    MicroSD -->|"Full-Fidelity Offline CSV"| PythonAnalysis["3-Wheeler Data Analysis Engine\n(Motor Filter, 95th Percentile)"]
+    PythonAnalysis -->|"Calibrated Thresholds"| FinalMeter["Finalized Poor Driving\nAcknowledgement Meter"]
 ```
 
 ---
@@ -130,24 +133,33 @@ However, attempting to transmit over Wi-Fi/Cellular at 10 Hz (every 100ms) intro
     3. Maximum lean/tilt angle ($\text{Tilt}_{\max}$).
   * These peak values shall be transmitted within the 3.0-second Firebase telemetry payload, ensuring that the cloud dashboard captures high-g events even if they resolved between transmission intervals.
 
+* **FR-8: Auto-Rickshaw Kinematic Data Analysis Engine (Pre-Meter Calibration)**
+  * The system shall provide automated statistical analysis routines across collected 3-wheeler field runs:
+    1. **Motor Rattle vs. Chassis Dynamics Filter:** Rejects continuous 15–40 Hz mechanical noise from electric rickshaw chain slap and differential gears, extracting pure vehicle body motion (0.5–3.0 Hz).
+    2. **95th Percentile Anomaly Detection:** Calculates baseline mathematical distributions from calm runs; values above the 95th percentile establish the candidate thresholds for reckless driving.
+    3. **Speed-Conditioned False Positive Prevention:** Implements local infrastructure rules:
+       - Low-speed crawl through rough roads ($\le 15\text{ km/h}$) isolates broken brick/pothole vibration as infrastructure defects rather than reckless driving.
+       - Creeping bumper-to-bumper nudges in tight traffic jams ($< 4\text{ km/h}$) are filtered out from collision/braking alerts.
+
 ---
 
-### Phase 2: Poor Driving Meter / Reckless Driving Index (Production Phase)
+### Phase 2: Finalized Poor Driving Acknowledgement Meter (Activated Post-Data Collection)
 
-* **FR-8: Real-time Trip Safety Scoring (100-Point Model)**
-  * Every trip starts with an initial score of `100.0`.
-  * Minor, moderate, and severe violations deduct points according to a weighted penalty rubric.
-  * Trips maintaining safe driving over sustained periods earn slow score recovery (+1 point per 5 minutes of clean driving, up to 100).
+* **FR-9: Finalized Poor Driving Acknowledgement Meter (100-Point Model)**
+  * **Transition Gate:** Only after sufficient empirical data collection ($\ge 50$ labeled rickshaw runs across varying road segments) and analysis validation are complete shall the final scoring weights and equations be formally acknowledged and locked into production.
+  * Every trip evaluates in real-time from a starting baseline of `100.0`.
+  * The system applies the empirically derived penalty weights for confirmed Hard Braking, Dangerous 3-Wheeler Rollover Tilt, and Overspeeding.
+  * Sustained smooth driving grants gradual point recovery (+1 pt per 5 minutes of clean driving, up to 100).
 
-* **FR-9: Safety Tier Classification**
-  * The meter translates the score into 4 intuitive categories:
+* **FR-10: Safety Tier Classification**
+  * The meter translates the score into 4 intuitive categories tailored to 3-wheeler stability:
     * **90 – 100:** *Smooth & Safe* (Green)
     * **75 – 89:** *Moderate / Acceptable* (Blue)
-    * **50 – 74:** *Aggressive Driving* (Orange / Amber)
-    * **Below 50:** *Reckless Driving Alert* (Red / Flashing)
+    * **50 – 74:** *Aggressive Driving / Tip Risk* (Orange / Amber)
+    * **Below 50:** *Reckless Driving Alert / Severe Rollover Hazard* (Red / Flashing)
 
-* **FR-10: Event Geotagging & Trip Replay**
-  * When a violation triggers, its exact GPS location, peak sensor values, and snapshot speed shall be pinned as interactive markers along the journey route on the map.
+* **FR-11: Event Geotagging & Route Replay**
+  * When a driving violation triggers, its exact GPS location, peak sensor values, and snapshot speed shall be pinned as interactive markers along the journey route on the map.
 
 ---
 
