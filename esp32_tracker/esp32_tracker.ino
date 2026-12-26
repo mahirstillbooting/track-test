@@ -112,6 +112,25 @@ LiquidCrystal_I2C lcd(LCD_ADDRESS, LCD_COLS, LCD_ROWS);
 HardwareSerial gpsPort(2);
 TinyGPSPlus gps;
 Preferences prefs;
+SPIClass sdSPI(HSPI);
+
+struct ImuSample {
+  uint32_t dtMs;
+  float ax;
+  float ay;
+  float az;
+  float pitch;
+  float roll;
+  float tilt;
+  float spd;
+};
+
+constexpr uint8_t MAX_BATCH_SAMPLES = 15; // 15 samples @ 200ms = 3.0s window
+ImuSample batchBuf[MAX_BATCH_SAMPLES];
+uint8_t   batchCount   = 0;
+uint32_t  batchStartMs = 0;
+uint32_t  batchSeq     = 0;
+bool      sdReady      = false;
 
 enum Page {
   PAGE_GPS_LIVE,    // Real-time Speed, Sats, Lat, Lng with [SHR] indicator
@@ -559,6 +578,62 @@ void sampleMpu() {
 }
 
 // ======================================================
+// MICROSD SINGLE-FLUSH BLACK BOX & 3s RAM BATCH BUFFER
+// ======================================================
+void initSdCard() {
+  sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
+  if (!SD.begin(SD_CS, sdSPI, 4000000)) {
+    sdReady = false;
+    Serial.println("[SD] MicroSD not detected (running in cloud-only batch mode).");
+    return;
+  }
+  sdReady = true;
+  if (!SD.exists("/chalok_log.csv")) {
+    File f = SD.open("/chalok_log.csv", FILE_WRITE);
+    if (f) {
+      f.println("device_ms,lat,lng,sats,speed_kmh,ax_g,ay_g,az_g,pitch_deg,roll_deg,tilt_deg");
+      f.close();
+    }
+  }
+  Serial.println("[SD] MicroSD ready (/chalok_log.csv) - 3s single-burst flush enabled.");
+}
+
+void pushBatchSample(uint32_t now) {
+  if (!sharingActive || !mpuSampleValid) return;
+  if (batchCount == 0) {
+    batchStartMs = now;
+  }
+  if (batchCount >= MAX_BATCH_SAMPLES) return;
+
+  float spdKmh = (gps.speed.isValid() && gps.satellites.value() >= 4) ? gps.speed.kmph() : 0.0f;
+  ImuSample &s = batchBuf[batchCount++];
+  s.dtMs  = now - batchStartMs;
+  s.ax    = accelXg;
+  s.ay    = accelYg;
+  s.az    = accelZg;
+  s.pitch = pitchYDegrees;
+  s.roll  = rollXDegrees;
+  s.tilt  = tiltDegrees;
+  s.spd   = spdKmh;
+}
+
+void flushBatchToSd(double lat, double lng, uint32_t sats) {
+  if (!sdReady || batchCount == 0) return;
+  File f = SD.open("/chalok_log.csv", FILE_APPEND);
+  if (!f) return;
+
+  char line[128];
+  for (uint8_t i = 0; i < batchCount; ++i) {
+    const ImuSample &s = batchBuf[i];
+    snprintf(line, sizeof(line), "%lu,%.6f,%.6f,%lu,%.1f,%.2f,%.2f,%.2f,%.1f,%.1f,%.1f",
+             (unsigned long)(batchStartMs + s.dtMs), lat, lng, (unsigned long)sats,
+             s.spd, s.ax, s.ay, s.az, s.pitch, s.roll, s.tilt);
+    f.println(line);
+  }
+  f.close();
+}
+
+// ======================================================
 // WI-FI CONNECTION (LOW CURRENT PEAKS @ 15 dBm)
 // ======================================================
 void updateWifi(uint32_t now) {
@@ -673,12 +748,10 @@ void updateStatusLeds(uint32_t now) {
 }
 
 // ======================================================
-// TELEMETRY TRANSMITTER (FIREBASE LIVE SYNC - 3s CYCLE)
+// TELEMETRY TRANSMITTER (FIREBASE LIVE SYNC - 3s BATCH CYCLE)
 // ======================================================
 void updateFirebaseTelemetry(uint32_t now) {
-  if (WiFi.status() != WL_CONNECTED) return;
-
-  if (pendingActiveSync) {
+  if (WiFi.status() == WL_CONNECTED && pendingActiveSync) {
     syncActiveStatusToFirebase();
     pendingActiveSync = false;
   }
@@ -717,6 +790,15 @@ void updateFirebaseTelemetry(uint32_t now) {
     satellites = gps.satellites.value();
   }
 
+  // 1. Always flush the 3-second RAM batch to MicroSD in one ~5ms burst (even in cellular dead zones!)
+  flushBatchToSd(lat, lng, satellites);
+
+  // If Wi-Fi is temporarily offline, clear RAM buffer after SD save and skip cloud PUT
+  if (WiFi.status() != WL_CONNECTED) {
+    batchCount = 0;
+    return;
+  }
+
   // Trigger brief 35ms ORANGE TX wink during transmission
   digitalWrite(LED_ORANGE, HIGH);
   txStrobeEndAt = now + 35;
@@ -737,12 +819,18 @@ void updateFirebaseTelemetry(uint32_t now) {
     }
   }
 
-  String payload = "{";
+  float curSpdKmh = (is3dFix && gps.speed.isValid()) ? gps.speed.kmph() : 0.0f;
+  ++batchSeq;
+
+  String payload;
+  payload.reserve(1200);
+  payload += "{";
   payload += "\"lat\":" + String(lat, 6) + ",";
   payload += "\"lng\":" + String(lng, 6) + ",";
   payload += "\"satellites\":" + String(satellites) + ",";
   payload += "\"fix\":" + String(is3dFix ? "true" : "false") + ",";
   payload += "\"assisted\":" + String(indoorAssisted ? "true" : "false") + ",";
+  payload += "\"speed\":" + String(curSpdKmh, 1) + ",";
   payload += "\"tilt\":" + String(tiltDegrees, 1) + ",";
   payload += "\"roll\":" + String(rollXDegrees, 1) + ",";
   payload += "\"pitch\":" + String(pitchYDegrees, 1) + ",";
@@ -756,9 +844,20 @@ void updateFirebaseTelemetry(uint32_t now) {
   } else {
     payload += "\"timestamp\":" + String(now) + ",";
   }
-  payload += "\"deviceMillis\":" + String(now);
-  payload += "}";
+  payload += "\"deviceMillis\":" + String(now) + ",";
+  payload += "\"batchId\":" + String(batchSeq) + ",";
+  payload += "\"batch\":[";
+  char sBuf[72];
+  for (uint8_t i = 0; i < batchCount; ++i) {
+    const ImuSample &s = batchBuf[i];
+    if (i > 0) payload += ",";
+    snprintf(sBuf, sizeof(sBuf), "[%lu,%.2f,%.2f,%.2f,%.1f,%.1f,%.1f,%.1f]",
+             (unsigned long)s.dtMs, s.ax, s.ay, s.az, s.pitch, s.roll, s.tilt, s.spd);
+    payload += sBuf;
+  }
+  payload += "]}";
 
+  batchCount = 0;
   firebasePUT("/tracker/current", payload);
 }
 
@@ -904,6 +1003,8 @@ void readButtons(uint32_t now) {
         // BUTTON 2 (GPIO 32): Immediate Single Click -> STOP Sharing
         if (i == 1) {
           if (sharingActive) {
+            flushBatchToSd(lastKnownLat, lastKnownLng, gps.satellites.isValid() ? gps.satellites.value() : 0);
+            batchCount = 0;
             sharingActive = false;
             pendingActiveSync = true;
             triggerBuzzerChirp(1, 30); // Instant tactile button feedback
@@ -925,6 +1026,8 @@ void readButtons(uint32_t now) {
                 lcdConfirmation("CANNOT SHARE", "WiFi Not Ready!");
                 Serial.println("[BUTTON] Start Sharing REJECTED: WiFi not connected!");
               } else {
+                batchCount = 0;
+                lastFirebaseTelemetryAt = now;
                 sharingActive = true;
                 pendingActiveSync = true;
                 page = PAGE_GPS_LIVE;
@@ -1015,6 +1118,9 @@ void setup() {
   gpsPort.setRxBufferSize(1024);
   gpsPort.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX);
 
+  // Initialize optional MicroSD SPI Black Box (graceful fallback if card absent)
+  initSdCard();
+
   // Turn ON Red Standby LED (GPIO 19) on boot
   digitalWrite(LED_RED, HIGH);
   showPage(PAGE_GPS_LIVE);
@@ -1036,6 +1142,7 @@ void loop() {
   if (now - lastMpuAt >= 200) {
     lastMpuAt = now;
     sampleMpu();
+    pushBatchSample(now);
   }
 
   updateFirebaseTelemetry(now);

@@ -3845,3 +3845,298 @@ html, body {
 .bubble-clean-tooltip::before {
   border-top-color: rgba(18, 19, 26, 0.94) !important;
 }
+
+/* =============================================================================
+   PASSENGER PROFILE, RIDE REQUEST QUEUE & DRIVER OTP HANDSHAKE PANEL
+   ============================================================================= */
+.dispatch-panel {
+  background: var(--gm-bg-hover);
+  border: 1px solid var(--gm-border);
+  border-radius: var(--radius-md);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dispatch-panel.hidden {
+  display: none !important;
+}
+
+.dispatch-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dispatch-bar-title {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--gm-accent);
+}
+
+.dispatch-count-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--gm-bg-canvas);
+  border: 1px solid var(--gm-border-subtle);
+  color: var(--gm-text-secondary);
+}
+
+.dispatch-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dispatch-input-row {
+  display: flex;
+  gap: 8px;
+}
+
+.dispatch-input {
+  width: 100%;
+  background: var(--gm-bg-canvas);
+  border: 1px solid var(--gm-border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--gm-text-primary);
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  font-family: inherit;
+  box-sizing: border-box;
+  outline: none;
+  transition: var(--transition);
+}
+
+.dispatch-input:focus {
+  border-color: var(--gm-accent);
+}
+
+.dispatch-fare-input {
+  width: 86px;
+  flex-shrink: 0;
+  text-align: center;
+  font-weight: 700;
+}
+
+.dispatch-state-box {
+  background: var(--gm-bg-surface);
+  border: 1px solid var(--gm-border);
+  border-radius: var(--radius-sm);
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dispatch-state-box.hidden {
+  display: none !important;
+}
+
+.dispatch-state-box.queued {
+  border-left: 3px solid #f59e0b;
+}
+
+.dispatch-state-box.otp-pending {
+  border-left: 3px solid var(--gm-accent);
+}
+
+.dispatch-state-box.active-ride {
+  border-left: 3px solid #10b981;
+}
+
+.dispatch-state-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.state-pill {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.state-pill.queued {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.state-pill.pending {
+  background: rgba(138, 180, 248, 0.14);
+  color: var(--gm-accent-text);
+  border: 1px solid rgba(138, 180, 248, 0.35);
+}
+
+.state-pill.confirmed {
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.dispatch-meta-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--gm-text-secondary);
+}
+
+.dispatch-state-desc {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--gm-text-muted);
+}
+
+.dispatch-passenger-meta {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--gm-text-primary);
+  line-height: 1.35;
+}
+
+.otp-display-strip {
+  background: var(--gm-bg-canvas);
+  border: 1px dashed var(--gm-accent);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  text-align: center;
+}
+
+.otp-caption {
+  display: block;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--gm-text-muted);
+  margin-bottom: 4px;
+}
+
+.otp-digits-val {
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: 0.32em;
+  color: var(--gm-accent-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.otp-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.otp-code-input {
+  flex: 1;
+  text-align: center;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.25em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.otp-confirm-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding: 8px 14px !important;
+}
+
+.dispatch-error-text {
+  font-size: 0.72rem;
+  color: #f87171;
+  font-weight: 600;
+}
+
+.dispatch-error-text.hidden {
+  display: none !important;
+}
+
+.dispatch-full-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.driver-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.dispatch-empty-note {
+  font-size: 0.74rem;
+  color: var(--gm-text-muted);
+  text-align: center;
+  padding: 10px 8px;
+  background: var(--gm-bg-canvas);
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--gm-border-subtle);
+}
+
+.queue-req-card {
+  background: var(--gm-bg-surface);
+  border: 1px solid var(--gm-border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.queue-req-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.queue-req-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--gm-text-primary);
+}
+
+.queue-req-fare {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #34d399;
+}
+
+.queue-req-route {
+  font-size: 0.72rem;
+  color: var(--gm-text-muted);
+  line-height: 1.35;
+}
+
+.queue-req-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.queue-req-actions button {
+  flex: 1;
+  padding: 6px 10px !important;
+  font-size: 0.74rem !important;
+  justify-content: center;
+}
+
+.metric-hint.brta-overspeed {
+  color: #f87171 !important;
+  font-weight: 800;
+}
+
+@media (max-width: 480px) {
+  .app-header .mode-tab {
+    padding: 5px 8px;
+    font-size: 0.7rem;
+  }
+}

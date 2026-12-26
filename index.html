@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   
   <!-- Custom Modern Charcoal, Obsidian & Material Dark Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=2.1" />
+  <link rel="stylesheet" href="style.css?v=2.2" />
 </head>
 <body class="gm-theme">
   <div class="app-layout">
@@ -74,16 +74,24 @@
         </button>
       </nav>
 
-      <!-- Mode Switcher (Rider vs Admin) -->
+      <!-- Mode Switcher (Rider / Passenger / Admin) -->
       <div class="mode-toggle-group">
-        <button id="btnRiderMode" class="mode-tab active" data-mode="rider">
+        <button id="btnRiderMode" class="mode-tab active" data-mode="rider" title="Driver / Rider Telemetry & Dispatch">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"></circle>
+            <circle cx="12" cy="12" r="2"></circle>
+            <line x1="12" y1="3" x2="12" y2="10"></line>
+          </svg>
+          <span>Rider</span>
+        </button>
+        <button id="btnPassengerMode" class="mode-tab" data-mode="passenger" title="Passenger Profile & Ride Request">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
             <circle cx="12" cy="7" r="4"></circle>
           </svg>
-          <span>Rider</span>
+          <span>Passenger</span>
         </button>
-        <button id="btnAdminMode" class="mode-tab" data-mode="admin">
+        <button id="btnAdminMode" class="mode-tab" data-mode="admin" title="Admin Recording & Lab Controls">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
             <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
@@ -144,6 +152,104 @@
         <!-- Desktop Sidebar / Mobile Bottom Sheet -->
         <div class="ride-controls-panel">
           <div class="sheet-grabber-bar"></div>
+
+          <!-- Passenger Ride Request & OTP Status Panel (Only visible in Passenger Mode) -->
+          <div id="passengerRidePanel" class="dispatch-panel hidden">
+            <div class="dispatch-panel-header">
+              <span class="dispatch-bar-title">PASSENGER RIDE PORTAL</span>
+              <span id="passengerQueueBadge" class="dispatch-count-pill">Idle</span>
+            </div>
+
+            <!-- State 1: Create Ride Request Form -->
+            <div id="passengerRequestForm" class="dispatch-form-stack">
+              <div class="dispatch-input-row">
+                <input type="text" id="paxNameInput" class="dispatch-input" placeholder="Passenger name (e.g. Rahim)" value="Test Passenger" maxlength="32" autocomplete="off">
+                <input type="number" id="paxFareInput" class="dispatch-input dispatch-fare-input" placeholder="Fare ৳" value="45" min="10" max="500">
+              </div>
+              <input type="text" id="paxPickupInput" class="dispatch-input" placeholder="Pickup landmark (e.g. Aftabnagar Main Gate)" maxlength="60" autocomplete="off">
+              <input type="text" id="paxDestInput" class="dispatch-input" placeholder="Destination (optional / Open Destination)" maxlength="60" autocomplete="off">
+              <button id="btnPassengerSendRequest" class="btn-gm-primary">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="22" y1="2" x2="11" y2="13"></line>
+                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                </svg>
+                <span>Request Auto-Rickshaw</span>
+              </button>
+            </div>
+
+            <!-- State 2: Request Queued (Waiting for Driver Accept) -->
+            <div id="passengerQueuedBox" class="dispatch-state-box queued hidden">
+              <div class="dispatch-state-head">
+                <span class="state-pill queued">QUEUED</span>
+                <span id="paxQueuePositionText" class="dispatch-meta-label">Queue #1</span>
+              </div>
+              <p class="dispatch-state-desc" id="paxQueuedDetails">Waiting for driver to accept your ride request...</p>
+              <button id="btnPassengerCancelReq" class="btn-gm-ghost dispatch-full-btn">Cancel Request</button>
+            </div>
+
+            <!-- State 3: Accepted by Driver -> OTP Issued (Locked until Driver confirms OTP) -->
+            <div id="passengerOtpBox" class="dispatch-state-box otp-pending hidden">
+              <div class="dispatch-state-head">
+                <span class="state-pill pending">ACCEPTED — OTP REQUIRED</span>
+                <span class="dispatch-meta-label">Give code to driver</span>
+              </div>
+              <div class="otp-display-strip">
+                <span class="otp-caption">YOUR RIDE OTP</span>
+                <div id="paxOtpDigits" class="otp-digits-val">----</div>
+              </div>
+              <p class="dispatch-state-desc">This request stays locked until the driver types and confirms this 4-digit OTP.</p>
+              <button id="btnPassengerCancelAccepted" class="btn-gm-ghost dispatch-full-btn">Cancel Ride</button>
+            </div>
+
+            <!-- State 4: OTP Confirmed -> Active Ride (Request Cleared from Queue) -->
+            <div id="passengerActiveRideBox" class="dispatch-state-box active-ride hidden">
+              <div class="dispatch-state-head">
+                <span class="state-pill confirmed">OTP VERIFIED — ON RIDE</span>
+                <span id="paxActiveRideFare" class="dispatch-meta-label">৳45</span>
+              </div>
+              <p class="dispatch-state-desc" id="paxActiveRideInfo">Driver confirmed your OTP. Queue entry cleared and journey is live.</p>
+              <button id="btnPassengerEndRide" class="btn-gm-danger dispatch-full-btn">End Ride</button>
+            </div>
+          </div>
+
+          <!-- Driver Dispatch Queue & OTP Verification Panel (Only visible in Rider Mode) -->
+          <div id="driverDispatchPanel" class="dispatch-panel">
+            <div class="dispatch-panel-header">
+              <span class="dispatch-bar-title">DRIVER RIDE QUEUE & OTP</span>
+              <span id="driverQueueCountBadge" class="dispatch-count-pill">0 Queued</span>
+            </div>
+
+            <!-- Active Accepted Request Awaiting Driver OTP Entry -->
+            <div id="driverOtpVerifyBox" class="dispatch-state-box otp-pending hidden">
+              <div class="dispatch-state-head">
+                <span class="state-pill pending">ENTER PASSENGER OTP</span>
+                <span id="drvAcceptedFare" class="dispatch-meta-label">৳45</span>
+              </div>
+              <div class="dispatch-passenger-meta" id="drvAcceptedMeta">Passenger: --</div>
+              <div class="otp-input-row">
+                <input type="text" id="driverOtpInput" class="dispatch-input otp-code-input" placeholder="4-digit OTP" maxlength="4" inputmode="numeric" autocomplete="off">
+                <button id="btnDriverConfirmOtp" class="btn-gm-primary otp-confirm-btn">Confirm OTP</button>
+              </div>
+              <div id="driverOtpError" class="dispatch-error-text hidden">Incorrect OTP. Ask passenger to confirm the 4-digit code.</div>
+              <button id="btnDriverReleaseAccepted" class="btn-gm-ghost dispatch-full-btn">Release / Cancel</button>
+            </div>
+
+            <!-- Active Confirmed Ride -->
+            <div id="driverActiveRideBox" class="dispatch-state-box active-ride hidden">
+              <div class="dispatch-state-head">
+                <span class="state-pill confirmed">RIDE ACTIVE (OTP VERIFIED)</span>
+                <span id="drvActiveFare" class="dispatch-meta-label">৳45</span>
+              </div>
+              <div class="dispatch-passenger-meta" id="drvActiveMeta">Passenger: --</div>
+              <p class="dispatch-state-desc">Request cleared from queue. Live tracking & telemetry linked to this trip.</p>
+              <button id="btnDriverCompleteRide" class="btn-gm-danger dispatch-full-btn">Complete Ride</button>
+            </div>
+
+            <!-- Queued Incoming Requests List -->
+            <div id="driverQueueList" class="driver-queue-list">
+              <div class="dispatch-empty-note">No ride requests in queue. Switch to Passenger profile to send a test request.</div>
+            </div>
+          </div>
           
           <!-- Admin Journey Recording Bar (Only visible in Admin Mode) -->
           <div id="adminRecordingBar" class="admin-trip-controls hidden">
@@ -930,6 +1036,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
   
   <!-- Application Script -->
-  <script src="app.js?v=2.1"></script>
+  <script src="app.js?v=2.2"></script>
 </body>
 </html>

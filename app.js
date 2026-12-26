@@ -31,7 +31,7 @@ let modalCasing = null;
 let modalStartMarker = null;
 let modalEndMarker = null;
 
-let currentMode = 'rider'; // 'rider' | 'admin'
+let currentMode = 'rider'; // 'rider' | 'passenger' | 'admin'
 let isSharingActive = false;
 let hasReceivedFirstFix = false;
 
@@ -284,9 +284,17 @@ function renderSpeedUI(speed) {
 
   const speedStatusEl = document.getElementById('speedStatus');
   if (speedStatusEl) {
-    if (speed < 0.8) speedStatusEl.textContent = 'Stationary';
-    else if (speed < 20) speedStatusEl.textContent = 'Cruising slow';
-    else speedStatusEl.textContent = 'Moving in transit';
+    speedStatusEl.classList.remove('brta-overspeed');
+    if (speed < 0.8) {
+      speedStatusEl.textContent = 'Stationary';
+    } else if (speed <= 15.0) {
+      speedStatusEl.textContent = 'Safe (<=15 Zone OK)';
+    } else if (speed <= 25.0) {
+      speedStatusEl.textContent = 'BRTA City OK (<=25)';
+    } else {
+      speedStatusEl.textContent = 'BRTA OVERSPEED (>25)';
+      speedStatusEl.classList.add('brta-overspeed');
+    }
   }
 
   const liveTripSpeedEl = document.getElementById('liveTripSpeed');
@@ -634,13 +642,21 @@ function setupFirebaseListeners() {
     document.getElementById('barAy').style.width = `${pctY}%`;
     document.getElementById('barAz').style.width = `${pctZ}%`;
 
-    // Stream live to Kinematics Motion Lab HUD & Data Logger
+    // Prefer native GPS Doppler speed when 3D fix is locked and hardware sends it
+    if (data.fix === true && data.speed !== undefined && !isNaN(parseFloat(data.speed))) {
+      currentSpeedKmh = Math.max(0.0, parseFloat(data.speed));
+      renderSpeedUI(currentSpeedKmh);
+    }
+
+    // Stream live to Kinematics Motion Lab HUD & Data Logger (with 3s real-sample batch support)
     if (typeof updateKinematicsTelemetry === 'function') {
       updateKinematicsTelemetry({
         ax, ay, az, tilt, roll, pitch,
         speed: currentSpeedKmh,
         timestamp: data.timestamp || Date.now(),
-        deviceMillis: data.deviceMillis || 0
+        deviceMillis: data.deviceMillis || 0,
+        batchId: data.batchId !== undefined ? data.batchId : null,
+        batch: Array.isArray(data.batch) ? data.batch : null
       });
     }
 
@@ -1700,7 +1716,7 @@ function showModeSwitchToast(mode) {
       </svg>
     `;
     textEl.textContent = 'Admin Mode Active (Journey Controls)';
-  } else {
+  } else if (mode === 'passenger') {
     toast.classList.remove('admin-active');
     iconWrap.innerHTML = `
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -1708,7 +1724,16 @@ function showModeSwitchToast(mode) {
         <circle cx="12" cy="7" r="4"></circle>
       </svg>
     `;
-    textEl.textContent = 'Rider Mode Active (Live Telemetry)';
+    textEl.textContent = 'Passenger Profile Active (Request & OTP)';
+  } else {
+    toast.classList.remove('admin-active');
+    iconWrap.innerHTML = `
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <circle cx="12" cy="12" r="9"></circle>
+        <circle cx="12" cy="12" r="2"></circle>
+      </svg>
+    `;
+    textEl.textContent = 'Rider / Driver Mode Active (Queue & Telemetry)';
   }
 
   modeToastTimeout = setTimeout(() => {
@@ -1723,12 +1748,17 @@ function showModeSwitchToast(mode) {
 function setAppMode(mode, triggeredByUser = false) {
   currentMode = mode;
   const btnRider = document.getElementById('btnRiderMode');
+  const btnPassenger = document.getElementById('btnPassengerMode');
   const btnAdmin = document.getElementById('btnAdminMode');
 
-  if (btnRider && btnAdmin) {
-    btnRider.classList.toggle('active', mode === 'rider');
-    btnAdmin.classList.toggle('active', mode === 'admin');
-  }
+  if (btnRider) btnRider.classList.toggle('active', mode === 'rider');
+  if (btnPassenger) btnPassenger.classList.toggle('active', mode === 'passenger');
+  if (btnAdmin) btnAdmin.classList.toggle('active', mode === 'admin');
+
+  const passengerPanel = document.getElementById('passengerRidePanel');
+  const driverPanel = document.getElementById('driverDispatchPanel');
+  if (passengerPanel) passengerPanel.classList.toggle('hidden', mode !== 'passenger');
+  if (driverPanel) driverPanel.classList.toggle('hidden', mode !== 'rider');
 
   updateAdminRecordingUI();
 
@@ -1739,14 +1769,316 @@ function setAppMode(mode, triggeredByUser = false) {
 
 function setupModeSwitcher() {
   const btnRider = document.getElementById('btnRiderMode');
+  const btnPassenger = document.getElementById('btnPassengerMode');
   const btnAdmin = document.getElementById('btnAdminMode');
 
   if (btnRider) {
     btnRider.addEventListener('click', () => setAppMode('rider', true));
   }
 
+  if (btnPassenger) {
+    btnPassenger.addEventListener('click', () => setAppMode('passenger', true));
+  }
+
   if (btnAdmin) {
     btnAdmin.addEventListener('click', () => setAppMode('admin', true));
+  }
+
+  setAppMode(currentMode, false);
+}
+
+// =============================================================================
+// PASSENGER RIDE REQUEST, QUEUE & DRIVER OTP HANDSHAKE ENGINE
+// =============================================================================
+let rideRequestsMap = {};
+let localPassengerRequestId = null;
+try {
+  localPassengerRequestId = localStorage.getItem('chalok_passenger_req_id') || null;
+} catch (e) {}
+
+function generateRideOtp() {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+function saveLocalPassengerRequestId(reqId) {
+  localPassengerRequestId = reqId;
+  try {
+    if (reqId) localStorage.setItem('chalok_passenger_req_id', reqId);
+    else localStorage.removeItem('chalok_passenger_req_id');
+  } catch (e) {}
+}
+
+function renderRideDispatchPanels() {
+  const allReqs = Object.keys(rideRequestsMap || {})
+    .map(k => ({ ...rideRequestsMap[k], id: k }))
+    .filter(r => r && r.status)
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+
+  const queuedReqs = allReqs.filter(r => r.status === 'queued');
+  const pendingOtpReq = allReqs.find(r => r.status === 'accepted_pending_otp') || null;
+  const activeConfirmedReq = allReqs.find(r => r.status === 'otp_confirmed') || null;
+
+  // --- A. PASSENGER PANEL ---
+  const paxForm = document.getElementById('passengerRequestForm');
+  const paxQueuedBox = document.getElementById('passengerQueuedBox');
+  const paxOtpBox = document.getElementById('passengerOtpBox');
+  const paxActiveBox = document.getElementById('passengerActiveRideBox');
+  const paxBadge = document.getElementById('passengerQueueBadge');
+
+  let myReq = localPassengerRequestId ? allReqs.find(r => r.id === localPassengerRequestId) : null;
+  if (!myReq && localPassengerRequestId) {
+    saveLocalPassengerRequestId(null);
+  }
+  // If user switched tabs/devices to test on one screen, pick active/latest request cleanly
+  if (!myReq && allReqs.length > 0) {
+    myReq = activeConfirmedReq || pendingOtpReq || queuedReqs[queuedReqs.length - 1] || null;
+  }
+
+  if (paxForm && paxQueuedBox && paxOtpBox && paxActiveBox) {
+    paxForm.classList.add('hidden');
+    paxQueuedBox.classList.add('hidden');
+    paxOtpBox.classList.add('hidden');
+    paxActiveBox.classList.add('hidden');
+
+    if (!myReq) {
+      paxForm.classList.remove('hidden');
+      if (paxBadge) paxBadge.textContent = 'Ready';
+    } else if (myReq.status === 'queued') {
+      paxQueuedBox.classList.remove('hidden');
+      const pos = queuedReqs.findIndex(r => r.id === myReq.id) + 1;
+      if (paxBadge) paxBadge.textContent = `Queued (#${pos})`;
+      const posEl = document.getElementById('paxQueuePositionText');
+      const detEl = document.getElementById('paxQueuedDetails');
+      if (posEl) posEl.textContent = `Queue #${pos} of ${queuedReqs.length}`;
+      if (detEl) {
+        detEl.textContent = `${myReq.passengerName} | Pickup: ${myReq.pickup} -> ${myReq.destination} (৳${myReq.fare}). Waiting for driver acceptance.`;
+      }
+    } else if (myReq.status === 'accepted_pending_otp') {
+      paxOtpBox.classList.remove('hidden');
+      if (paxBadge) paxBadge.textContent = 'OTP Pending';
+      const digitsEl = document.getElementById('paxOtpDigits');
+      if (digitsEl) digitsEl.textContent = myReq.otp || '----';
+    } else if (myReq.status === 'otp_confirmed') {
+      paxActiveBox.classList.remove('hidden');
+      if (paxBadge) paxBadge.textContent = 'On Ride';
+      const fareEl = document.getElementById('paxActiveRideFare');
+      const infoEl = document.getElementById('paxActiveRideInfo');
+      if (fareEl) fareEl.textContent = `৳${myReq.fare || 45}`;
+      if (infoEl) {
+        infoEl.textContent = `OTP confirmed by driver. Request removed from queue. Pickup: ${myReq.pickup} -> ${myReq.destination}.`;
+      }
+    }
+  }
+
+  // --- B. DRIVER / RIDER PANEL ---
+  const drvCountBadge = document.getElementById('driverQueueCountBadge');
+  const drvOtpBox = document.getElementById('driverOtpVerifyBox');
+  const drvActiveBox = document.getElementById('driverActiveRideBox');
+  const drvQueueList = document.getElementById('driverQueueList');
+
+  if (drvCountBadge) {
+    drvCountBadge.textContent = `${queuedReqs.length} Queued`;
+  }
+
+  if (drvOtpBox) {
+    if (pendingOtpReq) {
+      drvOtpBox.classList.remove('hidden');
+      drvOtpBox.setAttribute('data-req-id', pendingOtpReq.id);
+      const fareEl = document.getElementById('drvAcceptedFare');
+      const metaEl = document.getElementById('drvAcceptedMeta');
+      if (fareEl) fareEl.textContent = `৳${pendingOtpReq.fare || 45}`;
+      if (metaEl) {
+        metaEl.textContent = `${pendingOtpReq.passengerName} | ${pendingOtpReq.pickup} -> ${pendingOtpReq.destination}`;
+      }
+    } else {
+      drvOtpBox.classList.add('hidden');
+      drvOtpBox.removeAttribute('data-req-id');
+      const otpInput = document.getElementById('driverOtpInput');
+      const otpErr = document.getElementById('driverOtpError');
+      if (otpInput) otpInput.value = '';
+      if (otpErr) otpErr.classList.add('hidden');
+    }
+  }
+
+  if (drvActiveBox) {
+    if (activeConfirmedReq) {
+      drvActiveBox.classList.remove('hidden');
+      drvActiveBox.setAttribute('data-req-id', activeConfirmedReq.id);
+      const fareEl = document.getElementById('drvActiveFare');
+      const metaEl = document.getElementById('drvActiveMeta');
+      if (fareEl) fareEl.textContent = `৳${activeConfirmedReq.fare || 45}`;
+      if (metaEl) {
+        metaEl.textContent = `${activeConfirmedReq.passengerName} | ${activeConfirmedReq.pickup} -> ${activeConfirmedReq.destination}`;
+      }
+    } else {
+      drvActiveBox.classList.add('hidden');
+      drvActiveBox.removeAttribute('data-req-id');
+    }
+  }
+
+  if (drvQueueList) {
+    if (queuedReqs.length === 0) {
+      drvQueueList.innerHTML = `<div class="dispatch-empty-note">${
+        pendingOtpReq
+          ? 'Accepted ride is locked until OTP is confirmed. No other queued requests.'
+          : activeConfirmedReq
+            ? 'Ride active. Queue is currently empty.'
+            : 'No ride requests in queue. Switch to Passenger profile to send a test request.'
+      }</div>`;
+    } else {
+      const driverBusy = Boolean(pendingOtpReq || activeConfirmedReq);
+      drvQueueList.innerHTML = queuedReqs.map((req, idx) => `
+        <div class="queue-req-card">
+          <div class="queue-req-top">
+            <span class="queue-req-name">#${idx + 1} ${escapeHtml(req.passengerName || 'Passenger')}</span>
+            <span class="queue-req-fare">৳${escapeHtml(req.fare || 45)}</span>
+          </div>
+          <div class="queue-req-route">
+            Pickup: ${escapeHtml(req.pickup || 'Live Location')}<br>
+            Dest: ${escapeHtml(req.destination || 'Open Destination')}
+          </div>
+          <div class="queue-req-actions">
+            <button class="btn-gm-primary" ${driverBusy ? 'disabled title="Finish or cancel current accepted ride first"' : ''} onclick="acceptQueuedRide('${req.id}')">Accept Ride</button>
+            <button class="btn-gm-ghost" onclick="declineQueuedRide('${req.id}')">Decline</button>
+          </div>
+        </div>
+      `).join('');
+    }
+  }
+}
+
+function acceptQueuedRide(reqId) {
+  const allReqs = Object.values(rideRequestsMap || {});
+  const busy = allReqs.some(r => r && (r.status === 'accepted_pending_otp' || r.status === 'otp_confirmed'));
+  if (busy) {
+    alert('Another ride is already awaiting OTP or currently active. Confirm or complete it first.');
+    return;
+  }
+  db.ref('ride_requests/' + reqId).update({
+    status: 'accepted_pending_otp',
+    acceptedAt: Date.now()
+  }).catch(err => alert('Failed to accept ride: ' + err.message));
+}
+
+function declineQueuedRide(reqId) {
+  db.ref('ride_requests/' + reqId).remove().catch(err => alert('Failed to decline ride: ' + err.message));
+}
+
+window.acceptQueuedRide = acceptQueuedRide;
+window.declineQueuedRide = declineQueuedRide;
+
+function setupRideDispatchFlow() {
+  // Real-time Firebase queue listener
+  db.ref('ride_requests').on('value', (snap) => {
+    rideRequestsMap = snap.val() || {};
+    renderRideDispatchPanels();
+  });
+
+  // Passenger: Send new ride request
+  const btnSendReq = document.getElementById('btnPassengerSendRequest');
+  if (btnSendReq) {
+    btnSendReq.addEventListener('click', () => {
+      const nameEl = document.getElementById('paxNameInput');
+      const fareEl = document.getElementById('paxFareInput');
+      const pickupEl = document.getElementById('paxPickupInput');
+      const destEl = document.getElementById('paxDestInput');
+
+      const passengerName = (nameEl && nameEl.value.trim()) || 'Test Passenger';
+      const fare = (fareEl && parseInt(fareEl.value, 10)) || 45;
+      const defaultPickup = (lastCoords.lat && lastCoords.lng)
+        ? `${lastCoords.lat.toFixed(4)}, ${lastCoords.lng.toFixed(4)}`
+        : 'Current Street Stop';
+      const pickup = (pickupEl && pickupEl.value.trim()) || defaultPickup;
+      const destination = (destEl && destEl.value.trim()) || 'Open Destination';
+
+      const newRef = db.ref('ride_requests').push();
+      const reqPayload = {
+        passengerName,
+        fare,
+        pickup,
+        destination,
+        otp: generateRideOtp(),
+        status: 'queued',
+        createdAt: Date.now()
+      };
+
+      saveLocalPassengerRequestId(newRef.key);
+      newRef.set(reqPayload).catch(err => alert('Could not send ride request: ' + err.message));
+    });
+  }
+
+  // Passenger: Cancel queued / accepted / end active ride
+  const cancelMyRide = () => {
+    const allKeys = Object.keys(rideRequestsMap || {});
+    const targetId = (localPassengerRequestId && rideRequestsMap[localPassengerRequestId])
+      ? localPassengerRequestId
+      : allKeys[allKeys.length - 1];
+    if (!targetId) return;
+    db.ref('ride_requests/' + targetId).remove().then(() => {
+      saveLocalPassengerRequestId(null);
+    }).catch(err => alert('Could not update ride: ' + err.message));
+  };
+
+  const btnPaxCancel = document.getElementById('btnPassengerCancelReq');
+  const btnPaxCancelAcc = document.getElementById('btnPassengerCancelAccepted');
+  const btnPaxEnd = document.getElementById('btnPassengerEndRide');
+  if (btnPaxCancel) btnPaxCancel.addEventListener('click', cancelMyRide);
+  if (btnPaxCancelAcc) btnPaxCancelAcc.addEventListener('click', cancelMyRide);
+  if (btnPaxEnd) btnPaxEnd.addEventListener('click', cancelMyRide);
+
+  // Driver: Confirm 4-digit OTP
+  const btnConfirmOtp = document.getElementById('btnDriverConfirmOtp');
+  const otpInput = document.getElementById('driverOtpInput');
+  const otpErr = document.getElementById('driverOtpError');
+  const drvOtpBox = document.getElementById('driverOtpVerifyBox');
+
+  const submitDriverOtp = () => {
+    if (!drvOtpBox || !otpInput) return;
+    const reqId = drvOtpBox.getAttribute('data-req-id');
+    const req = reqId ? rideRequestsMap[reqId] : null;
+    if (!req) return;
+
+    const entered = otpInput.value.trim();
+    if (entered !== String(req.otp)) {
+      if (otpErr) otpErr.classList.remove('hidden');
+      return;
+    }
+
+    if (otpErr) otpErr.classList.add('hidden');
+    otpInput.value = '';
+    db.ref('ride_requests/' + reqId).update({
+      status: 'otp_confirmed',
+      confirmedAt: Date.now()
+    }).catch(err => alert('Failed to confirm OTP: ' + err.message));
+  };
+
+  if (btnConfirmOtp) btnConfirmOtp.addEventListener('click', submitDriverOtp);
+  if (otpInput) {
+    otpInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitDriverOtp();
+      if (otpErr) otpErr.classList.add('hidden');
+    });
+  }
+
+  // Driver: Release accepted ride (cancel before OTP)
+  const btnRelease = document.getElementById('btnDriverReleaseAccepted');
+  if (btnRelease) {
+    btnRelease.addEventListener('click', () => {
+      const reqId = drvOtpBox ? drvOtpBox.getAttribute('data-req-id') : null;
+      if (!reqId) return;
+      db.ref('ride_requests/' + reqId).remove().catch(err => alert('Failed to cancel ride: ' + err.message));
+    });
+  }
+
+  // Driver: Complete active verified ride
+  const btnComplete = document.getElementById('btnDriverCompleteRide');
+  if (btnComplete) {
+    btnComplete.addEventListener('click', () => {
+      const drvActiveBox = document.getElementById('driverActiveRideBox');
+      const reqId = drvActiveBox ? drvActiveBox.getAttribute('data-req-id') : null;
+      if (!reqId) return;
+      db.ref('ride_requests/' + reqId).remove().catch(err => alert('Failed to complete ride: ' + err.message));
+    });
   }
 }
 
@@ -2169,6 +2501,9 @@ function updateKinematicsHUDElements(telem) {
   }
 }
 
+let lastProcessedKinBatchId = null;
+let lastProcessedDeviceMillis = null;
+
 function updateKinematicsTelemetry(telem) {
   kinLastStreamTime = Date.now();
   latestTelemSnapshot = {
@@ -2184,14 +2519,41 @@ function updateKinematicsTelemetry(telem) {
 
   updateKinematicsHUDElements(latestTelemSnapshot);
 
-  // If currently recording and device is active, capture this live incoming hardware sample
+  // If currently recording and device is active, unpack real hardware samples (zero fake duplicates)
   if (isKinRecording && isSharingActive) {
-    recordKinematicsSample(latestTelemSnapshot);
+    if (Array.isArray(telem.batch) && telem.batch.length > 0 && telem.batchId !== lastProcessedKinBatchId) {
+      lastProcessedKinBatchId = telem.batchId;
+      const arrivalNow = Date.now();
+      const lastItem = telem.batch[telem.batch.length - 1];
+      const totalSpanMs = Array.isArray(lastItem) ? (Number(lastItem[0]) || 0) : 0;
+      const batchOriginMs = arrivalNow - totalSpanMs;
+
+      telem.batch.forEach(item => {
+        if (!Array.isArray(item) || item.length < 7) return;
+        const dtMs = Number(item[0]) || 0;
+        recordKinematicsSample({
+          ax: Number(item[1]) || 0,
+          ay: Number(item[2]) || 0,
+          az: Number(item[3]) || 0,
+          pitch: Number(item[4]) || 0,
+          roll: Number(item[5]) || 0,
+          tilt: Number(item[6]) || 0,
+          speed: item.length >= 8 ? (Number(item[7]) || 0) : (telem.speed || 0)
+        }, batchOriginMs + dtMs);
+      });
+    } else if (!telem.batch) {
+      // Fallback for older firmware without batching: record only when a fresh hardware packet arrives
+      const devKey = telem.deviceMillis || telem.timestamp;
+      if (devKey !== lastProcessedDeviceMillis) {
+        lastProcessedDeviceMillis = devKey;
+        recordKinematicsSample(latestTelemSnapshot, Date.now());
+      }
+    }
   }
 }
 
-function recordKinematicsSample(snap) {
-  const now = Date.now();
+function recordKinematicsSample(snap, customTimestampMs = null) {
+  const now = customTimestampMs !== null ? customTimestampMs : Date.now();
   const relTimeSec = Math.max(0, (now - kinRecordStartTime) / 1000);
   const d = new Date(now);
   const timeStr = d.toTimeString().split(' ')[0] + '.' + String(d.getMilliseconds()).padStart(3, '0');
@@ -2238,6 +2600,8 @@ function startKinematicsRecording() {
   isKinRecording = true;
   kinRecordStartTime = Date.now();
   kinCurrentRunSamples = [];
+  lastProcessedKinBatchId = null;
+  lastProcessedDeviceMillis = null;
 
   const btnRecord = document.getElementById('btnToggleKinRecord');
   const btnText = document.getElementById('kinRecordBtnText');
@@ -2257,10 +2621,11 @@ function startKinematicsRecording() {
   if (livePeak) livePeak.textContent = 'Peak: --';
 
   // Capture initial baseline sample
-  recordKinematicsSample(latestTelemSnapshot);
+  recordKinematicsSample(latestTelemSnapshot, kinRecordStartTime);
 
-  // High-resolution interval timer for elapsed seconds
+  // Elapsed time display timer (no artificial sample duplication!)
   clearInterval(kinRecordTimerInterval);
+  clearInterval(kinSamplingInterval);
   kinRecordTimerInterval = setInterval(() => {
     if (!isKinRecording) return;
     const elapsedMs = Date.now() - kinRecordStartTime;
@@ -2272,13 +2637,6 @@ function startKinematicsRecording() {
       liveTimer.textContent = `${mins}:${secs}.${tenths}`;
     }
   }, 100);
-
-  // Periodic sampler to capture steady high-resolution time series (every 350ms)
-  clearInterval(kinSamplingInterval);
-  kinSamplingInterval = setInterval(() => {
-    if (!isKinRecording) return;
-    recordKinematicsSample(latestTelemSnapshot);
-  }, 350);
 }
 
 function stopKinematicsRecording() {
@@ -2857,6 +3215,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initMainMap();
   setupFirebaseListeners();
   setupModeSwitcher();
+  setupRideDispatchFlow();
   setupAdminRecordingControls();
   setupClearHistoryButton();
   setupTripsPaginationControls();
