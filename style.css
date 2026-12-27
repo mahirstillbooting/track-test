@@ -4134,6 +4134,221 @@ html, body {
   font-weight: 800;
 }
 
+.dispatch-code-input {
+  width: 112px;
+  flex-shrink: 0;
+  text-align: center;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gm-accent-text);
+}
+
+.fare-policy-banner {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: var(--radius-sm);
+  padding: 6px 9px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #6ee7b7;
+  line-height: 1.3;
+}
+
+.fare-policy-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  flex-shrink: 0;
+}
+
+.live-trip-stats-4 {
+  grid-template-columns: repeat(2, 1fr) !important;
+}
+
+.fare-accent-num {
+  color: #34d399 !important;
+}
+
+.gps-guard-note {
+  font-size: 0.68rem;
+  color: var(--gm-text-muted);
+  background: var(--gm-bg-canvas);
+  border: 1px solid var(--gm-border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  text-align: center;
+}
+
+.gps-guard-note.degraded {
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+/* Admin Government Fare Configurator */
+.admin-fare-panel {
+  background: var(--gm-bg-hover);
+  border: 1px solid var(--gm-border);
+  border-radius: var(--radius-md);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-fare-panel.hidden {
+  display: none !important;
+}
+
+.fare-config-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.fare-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fare-field span {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--gm-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fare-field select.dispatch-input {
+  cursor: pointer;
+}
+
+.fare-preview-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  background: var(--gm-bg-canvas);
+  border: 1px solid var(--gm-border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 7px;
+}
+
+.fare-preview-chip {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--gm-bg-surface);
+  border: 1px solid var(--gm-border-subtle);
+  color: var(--gm-text-secondary);
+}
+
+.fare-preview-chip strong {
+  color: #34d399;
+}
+
+.fare-config-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.fare-config-actions button {
+  flex: 1;
+  justify-content: center;
+  padding: 8px 10px !important;
+  font-size: 0.76rem !important;
+}
+
+/* Driver Incoming Ride Request Popup Modal */
+.driver-req-modal-card {
+  max-width: 440px !important;
+  width: 92vw !important;
+}
+
+.incoming-req-sub {
+  color: #fbbf24 !important;
+}
+
+.driver-req-modal-body {
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.driver-req-badge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.driver-req-info-card {
+  background: var(--gm-bg-canvas);
+  border: 1px solid var(--gm-border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.req-info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 0.8rem;
+  border-bottom: 1px solid var(--gm-border-subtle);
+  padding-bottom: 6px;
+}
+
+.req-info-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.req-info-label {
+  color: var(--gm-text-muted);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.req-info-val {
+  color: var(--gm-text-primary);
+  font-weight: 700;
+  text-align: right;
+  word-break: break-word;
+}
+
+.driver-req-modal-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.driver-req-modal-actions button {
+  flex: 1;
+  justify-content: center;
+  padding: 11px 14px !important;
+  font-size: 0.85rem !important;
+}
+
+.trip-confidence-tag {
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
 @media (max-width: 480px) {
   .app-header .mode-tab {
     padding: 5px 8px;

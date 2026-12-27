@@ -1,6 +1,11 @@
 # Local configuration containing sensitive keys
 config.js
 
+# Private research papers & local draft reference archives (DO NOT PUSH TO GITHUB)
+research papers/
+reports/
+*.zip
+
 # OS & Temp files
 .DS_Store
 Thumbs.db

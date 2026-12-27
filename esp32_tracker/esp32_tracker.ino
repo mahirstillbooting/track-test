@@ -127,10 +127,20 @@ struct ImuSample {
 
 constexpr uint8_t MAX_BATCH_SAMPLES = 15; // 15 samples @ 200ms = 3.0s window
 ImuSample batchBuf[MAX_BATCH_SAMPLES];
-uint8_t   batchCount   = 0;
-uint32_t  batchStartMs = 0;
-uint32_t  batchSeq     = 0;
-bool      sdReady      = false;
+uint8_t   batchCount         = 0;
+uint32_t  batchStartMs       = 0;
+uint32_t  batchSeq           = 0;
+bool      sdReady            = false;
+bool      labRecordingActive = false; // On-demand SD logging ONLY when Motion Lab recording is active
+
+// Incoming Passenger Ride Request Sync State (/tracker/incomingRequest)
+bool      incomingReqActive  = false;
+String    incomingReqId      = "";
+String    incomingReqCode    = "TEST";
+String    incomingReqName    = "";
+String    lastAlertedReqId   = "";
+uint32_t  lastReqPollAt      = 0;
+constexpr uint32_t REQ_POLL_INTERVAL_MS = 3000;
 
 enum Page {
   PAGE_GPS_LIVE,    // Real-time Speed, Sats, Lat, Lng with [SHR] indicator
@@ -506,6 +516,87 @@ bool firebasePUT(const String &path, const String &json) {
   return (httpCode >= 200 && httpCode < 300);
 }
 
+bool firebaseDELETE(const String &path) {
+  if (WiFi.status() != WL_CONNECTED) return false;
+
+  forceBuzzerOff();
+
+  HTTPClient http;
+  String url = String(FIREBASE_HOST) + path + ".json";
+  http.begin(url);
+  http.setTimeout(1200);
+  int httpCode = http.sendRequest("DELETE");
+  http.end();
+
+  forceBuzzerOff();
+  return (httpCode >= 200 && httpCode < 300);
+}
+
+void pollIncomingRequest(uint32_t now) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  if (now - lastReqPollAt < REQ_POLL_INTERVAL_MS) return;
+  lastReqPollAt = now;
+
+  forceBuzzerOff();
+  HTTPClient http;
+  String url = String(FIREBASE_HOST) + "/tracker/incomingRequest.json";
+  http.begin(url);
+  http.setTimeout(800);
+  int code = http.GET();
+  bool shouldAlertNewReq = false;
+  if (code == 200) {
+    String body = http.getString();
+    body.trim();
+    if (body == "null" || body.length() < 4) {
+      incomingReqActive = false;
+      incomingReqId = "";
+    } else {
+      String st   = extractJsonString(body, "\"status\":");
+      String id   = extractJsonString(body, "\"id\":");
+      String rcod = extractJsonString(body, "\"code\":");
+      String name = extractJsonString(body, "\"passengerName\":");
+      if (st == "queued" && id.length() > 0) {
+        incomingReqActive = true;
+        incomingReqId     = id;
+        incomingReqCode   = rcod.length() > 0 ? rcod : "TEST";
+        incomingReqName   = name;
+        if (id != lastAlertedReqId) {
+          lastAlertedReqId = id;
+          shouldAlertNewReq = true;
+          Serial.printf("[DISPATCH] Incoming Ride Request! Code=%s Id=%s Passenger=%s\n",
+                        incomingReqCode.c_str(), incomingReqId.c_str(), incomingReqName.c_str());
+        }
+      } else {
+        incomingReqActive = false;
+        incomingReqId = "";
+      }
+    }
+  }
+  http.end();
+  forceBuzzerOff();
+  if (shouldAlertNewReq) {
+    triggerBuzzerChirp(2, 55); // 2 crisp pips ONCE per incoming ride request (after HTTP closes)
+  }
+}
+
+void pollLabRecordingFlag() {
+  if (WiFi.status() != WL_CONNECTED) return;
+  forceBuzzerOff();
+
+  HTTPClient http;
+  String url = String(FIREBASE_HOST) + "/tracker/labRecording.json";
+  http.begin(url);
+  http.setTimeout(800);
+  int code = http.GET();
+  if (code == 200) {
+    String body = http.getString();
+    body.trim();
+    labRecordingActive = (body == "true");
+  }
+  http.end();
+  forceBuzzerOff();
+}
+
 void syncActiveStatusToFirebase() {
   forceBuzzerOff();
 
@@ -790,10 +881,17 @@ void updateFirebaseTelemetry(uint32_t now) {
     satellites = gps.satellites.value();
   }
 
-  // 1. Always flush the 3-second RAM batch to MicroSD in one ~5ms burst (even in cellular dead zones!)
-  flushBatchToSd(lat, lng, satellites);
+  // 1. Check whether Motion Lab recording is active on cloud (on-demand SD gate saves SD space & power)
+  if (WiFi.status() == WL_CONNECTED) {
+    pollLabRecordingFlag();
+  }
 
-  // If Wi-Fi is temporarily offline, clear RAM buffer after SD save and skip cloud PUT
+  // 2. Write to MicroSD ONLY when Motion Lab recording is active (zero SD wear/power during normal sharing)
+  if (labRecordingActive) {
+    flushBatchToSd(lat, lng, satellites);
+  }
+
+  // If Wi-Fi is temporarily offline, clear RAM buffer after any active SD save and skip cloud PUT
   if (WiFi.status() != WL_CONNECTED) {
     batchCount = 0;
     return;
@@ -892,6 +990,20 @@ void refreshLcd(uint32_t now) {
 
   char top[17] = "";
   char bottom[17] = "";
+
+  // ==========================================
+  // INCOMING PASSENGER REQUEST PROMPT (PRIORITY)
+  // Synced with Driver Phone App (Code: TEST)
+  // ==========================================
+  if (incomingReqActive) {
+    snprintf(top, sizeof(top), "REQ:%-4.4s %-7.7s",
+             incomingReqCode.c_str(),
+             incomingReqName.length() > 0 ? incomingReqName.c_str() : "NEW");
+    snprintf(bottom, sizeof(bottom), "B1:ACCEPT B2:REJ");
+    lcdLine(0, top);
+    lcdLine(1, bottom);
+    return;
+  }
 
   // ==========================================
   // STANDBY MODE: STEADY, NON-CYCLING DISPLAY
@@ -1000,10 +1112,22 @@ void readButtons(uint32_t now) {
         button.holdHandled = false;
         ++button.presses;
 
-        // BUTTON 2 (GPIO 32): Immediate Single Click -> STOP Sharing
+        // BUTTON 2 (GPIO 32): Reject Incoming Request OR Stop Sharing
         if (i == 1) {
-          if (sharingActive) {
-            flushBatchToSd(lastKnownLat, lastKnownLng, gps.satellites.isValid() ? gps.satellites.value() : 0);
+          if (incomingReqActive && incomingReqId.length() > 0) {
+            String rejId = incomingReqId;
+            incomingReqActive = false;
+            incomingReqId = "";
+            firebaseDELETE("/ride_requests/" + rejId);
+            firebasePUT("/tracker/incomingRequest", "null");
+            triggerBuzzerChirp(1, 35);
+            lcdConfirmation("RIDE REJECTED", "Queue Cleared");
+            Serial.printf("[DISPATCH] Button 2 Pressed -> REJECTED Ride Request %s\n", rejId.c_str());
+          } else if (sharingActive) {
+            if (labRecordingActive) {
+              flushBatchToSd(lastKnownLat, lastKnownLng, gps.satellites.isValid() ? gps.satellites.value() : 0);
+            }
+            labRecordingActive = false;
             batchCount = 0;
             sharingActive = false;
             pendingActiveSync = true;
@@ -1016,10 +1140,19 @@ void readButtons(uint32_t now) {
         // --- BUTTON RELEASED ---
         uint32_t pressDuration = now - button.pressedAt;
 
-        // BUTTON 1 (GPIO 23): Single Click -> START Sharing
+        // BUTTON 1 (GPIO 23): Accept Incoming Request OR Start Sharing
         if (i == 0) {
           if (!button.holdHandled && pressDuration >= 40) {
-            if (!sharingActive) {
+            if (incomingReqActive && incomingReqId.length() > 0) {
+              String accId = incomingReqId;
+              incomingReqActive = false;
+              incomingReqId = "";
+              firebasePUT("/ride_requests/" + accId + "/status", "\"accepted_pending_otp\"");
+              firebasePUT("/tracker/incomingRequest/status", "\"accepted\"");
+              triggerBuzzerChirp(2, 40);
+              lcdConfirmation("RIDE ACCEPTED", "Confirm OTP App");
+              Serial.printf("[DISPATCH] Button 1 Pressed -> ACCEPTED Ride Request %s\n", accId.c_str());
+            } else if (!sharingActive) {
               // STRICT GATE: Wi-Fi MUST be connected before sharing can start
               if (WiFi.status() != WL_CONNECTED) {
                 triggerBuzzerChirp(1, 40); // 1 short warning pip
@@ -1146,6 +1279,7 @@ void loop() {
   }
 
   updateFirebaseTelemetry(now);
+  pollIncomingRequest(now);
 
   // High-priority non-blocking buzzer engine
   updateBuzzer(millis());

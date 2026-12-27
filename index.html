@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   
   <!-- Custom Modern Charcoal, Obsidian & Material Dark Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=2.2" />
+  <link rel="stylesheet" href="style.css?v=2.3" />
 </head>
 <body class="gm-theme">
   <div class="app-layout">
@@ -162,18 +162,23 @@
 
             <!-- State 1: Create Ride Request Form -->
             <div id="passengerRequestForm" class="dispatch-form-stack">
+              <div class="fare-policy-banner" id="paxFarePolicyBanner">
+                <span class="fare-policy-dot"></span>
+                <span id="paxFarePolicyText">Dhaka Govt Fare: Min ৳20 (≤0.5 km) · 1st km ৳30 · +৳15/km</span>
+              </div>
               <div class="dispatch-input-row">
                 <input type="text" id="paxNameInput" class="dispatch-input" placeholder="Passenger name (e.g. Rahim)" value="Test Passenger" maxlength="32" autocomplete="off">
-                <input type="number" id="paxFareInput" class="dispatch-input dispatch-fare-input" placeholder="Fare ৳" value="45" min="10" max="500">
+                <input type="text" id="paxVehicleCodeInput" class="dispatch-input dispatch-code-input" placeholder="Code: test" value="test" maxlength="16" autocomplete="off" title="Enter sample rickshaw code: test">
               </div>
               <input type="text" id="paxPickupInput" class="dispatch-input" placeholder="Pickup landmark (e.g. Aftabnagar Main Gate)" maxlength="60" autocomplete="off">
               <input type="text" id="paxDestInput" class="dispatch-input" placeholder="Destination (optional / Open Destination)" maxlength="60" autocomplete="off">
+              <div id="paxCodeError" class="dispatch-error-text hidden">Enter valid sample rickshaw code "test" to ping this tracker and driver app.</div>
               <button id="btnPassengerSendRequest" class="btn-gm-primary">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <line x1="22" y1="2" x2="11" y2="13"></line>
                   <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
                 </svg>
-                <span>Request Auto-Rickshaw</span>
+                <span>Send Request to Rickshaw (App + Device)</span>
               </button>
             </div>
 
@@ -291,10 +296,14 @@
                 <div id="recordingTimer" class="trip-timer">00:00:00</div>
               </div>
 
-              <div class="live-trip-stats-grid">
+              <div class="live-trip-stats-grid live-trip-stats-4">
                 <div class="live-stat-box">
                   <span class="stat-caption">Distance</span>
                   <span id="liveTripDist" class="stat-number">0.00 <small>km</small></span>
+                </div>
+                <div class="live-stat-box">
+                  <span class="stat-caption">Meter Fare</span>
+                  <span id="liveTripFare" class="stat-number fare-accent-num">৳20</span>
                 </div>
                 <div class="live-stat-box">
                   <span class="stat-caption">Recorded</span>
@@ -305,6 +314,7 @@
                   <span id="liveTripSpeed" class="stat-number">0.0 <small>km/h</small></span>
                 </div>
               </div>
+              <div id="liveTripGpsGuardNote" class="gps-guard-note">GPS Guard: Active (3D fix + 45 km/h spike clamp)</div>
 
               <!-- Optional Small Title for Journey -->
               <div class="recording-title-row">
@@ -326,6 +336,56 @@
                 </button>
                 <button id="btnCancelRecording" class="btn-gm-ghost">Discard</button>
               </div>
+            </div>
+          </div>
+
+          <!-- Admin Government Fare Structure Configurator (Only visible in Admin Mode) -->
+          <div id="adminFareConfigPanel" class="admin-fare-panel hidden">
+            <div class="dispatch-panel-header">
+              <span class="dispatch-bar-title">ADMIN FARE STRUCTURE (DHAKA GOVT)</span>
+              <span id="fareConfigStatusPill" class="dispatch-count-pill">Dec 2026 Default</span>
+            </div>
+
+            <div class="fare-config-grid">
+              <label class="fare-field">
+                <span>Min Fare (৳)</span>
+                <input type="number" id="cfgFareMin" class="dispatch-input" value="20" min="5" max="200" step="1">
+              </label>
+              <label class="fare-field">
+                <span>Min Cutoff (km)</span>
+                <input type="number" id="cfgFareMinCutoff" class="dispatch-input" value="0.5" min="0.1" max="1.0" step="0.1">
+              </label>
+              <label class="fare-field">
+                <span>1st km Fare (৳)</span>
+                <input type="number" id="cfgFareFirstKm" class="dispatch-input" value="30" min="10" max="300" step="1">
+              </label>
+              <label class="fare-field">
+                <span>Extra / km (৳)</span>
+                <input type="number" id="cfgFareExtraKm" class="dispatch-input" value="15" min="5" max="150" step="1">
+              </label>
+            </div>
+
+            <div class="fare-config-grid">
+              <label class="fare-field">
+                <span>Boundary Billing Mode</span>
+                <select id="cfgFareBillingMode" class="dispatch-input">
+                  <option value="proportional_rounded">Pro-Rata (Nearest ৳1)</option>
+                  <option value="step_with_grace">Per-km Step + Grace</option>
+                </select>
+              </label>
+              <label class="fare-field">
+                <span>Grace Buffer (m)</span>
+                <input type="number" id="cfgFareGraceMeters" class="dispatch-input" value="100" min="0" max="500" step="10">
+              </label>
+            </div>
+
+            <div id="cfgFarePreviewStrip" class="fare-preview-strip">
+              <!-- Live preview chips populated dynamically -->
+            </div>
+
+            <div class="fare-config-actions">
+              <button id="btnSaveFareConfig" class="btn-gm-primary">Save Pricing Rules</button>
+              <button id="btnResetFareConfig" class="btn-gm-ghost">Reset Default</button>
             </div>
           </div>
 
@@ -540,7 +600,7 @@
                 </div>
                 <div class="banner-meta">
                   <span class="b-label">Payment</span>
-                  <span class="b-val fare-accent">৳45</span>
+                  <span id="modalFareVal" class="b-val fare-accent">৳20</span>
                 </div>
               </div>
             </div>
@@ -989,6 +1049,58 @@
 
     </main>
 
+    <!-- Driver Incoming Ride Request Popup Modal (Auto-opens on Rider profile when request arrives) -->
+    <div id="driverIncomingReqModal" class="trip-modal driver-req-modal hidden">
+      <div class="modal-backdrop" id="driverReqModalBackdrop"></div>
+      <div class="modal-card driver-req-modal-card">
+        <div class="modal-header">
+          <div class="modal-title-col">
+            <span class="modal-sub incoming-req-sub">INCOMING RIDE REQUEST • SYNCED WITH ESP32</span>
+            <h3 id="drvPopupTitle">New Request for Code: TEST</h3>
+          </div>
+          <button id="btnCloseDriverReqModal" class="btn-close-modal" aria-label="Dismiss popup">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
+        <div class="driver-req-modal-body">
+          <div class="driver-req-badge-row">
+            <span class="state-pill queued">RINGING APP + TRACKER</span>
+            <span id="drvPopupCodePill" class="dispatch-count-pill">Code: TEST</span>
+          </div>
+
+          <div class="driver-req-info-card">
+            <div class="req-info-row">
+              <span class="req-info-label">Passenger</span>
+              <span id="drvPopupPassenger" class="req-info-val">--</span>
+            </div>
+            <div class="req-info-row">
+              <span class="req-info-label">Pickup</span>
+              <span id="drvPopupPickup" class="req-info-val">--</span>
+            </div>
+            <div class="req-info-row">
+              <span class="req-info-label">Destination</span>
+              <span id="drvPopupDest" class="req-info-val">--</span>
+            </div>
+            <div class="req-info-row">
+              <span class="req-info-label">Fare Meter Rule</span>
+              <span id="drvPopupFareRule" class="req-info-val fare-accent-num">Min ৳20 · 1st km ৳30 · +৳15/km</span>
+            </div>
+          </div>
+
+          <p class="dispatch-state-desc">Accepting locks this request until the passenger shares their 4-digit OTP. You can also press Button 1 (Accept) or Button 2 (Reject) on the ESP32 device.</p>
+
+          <div class="driver-req-modal-actions">
+            <button id="btnPopupAcceptRide" class="btn-gm-primary">Accept Ride</button>
+            <button id="btnPopupRejectRide" class="btn-gm-danger">Reject</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Bottom Navigation Bar (ONLY visible on Mobile screen < 768px) -->
     <nav class="mobile-bottom-nav">
       <button class="mobile-nav-item active" data-view="viewRide">
@@ -1036,6 +1148,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
   
   <!-- Application Script -->
-  <script src="app.js?v=2.2"></script>
+  <script src="app.js?v=2.3"></script>
 </body>
 </html>
