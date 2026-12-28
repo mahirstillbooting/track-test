@@ -33,6 +33,16 @@ let modalEndMarker = null;
 
 let currentMode = 'rider'; // 'rider' | 'passenger' | 'admin'
 let isSharingActive = false;
+let firebaseActiveFlag = false;
+let serverTimeOffsetMs = 0;
+let lastFreshTelemetryWallMs = 0;
+let activeGraceUntilMs = 0;
+let hasHandledInitialPacket = false;
+let lastSeenPacketSig = null;
+const TRACKER_HEARTBEAT_TIMEOUT_MS = 12000; // 12s (4 missed 3s cycles) -> auto STANDBY if device powers off
+try {
+  lastSeenPacketSig = localStorage.getItem('chalok_last_seen_sig') || null;
+} catch (e) {}
 let hasReceivedFirstFix = false;
 
 // Movement & Speed State
@@ -591,12 +601,55 @@ function updateLastRecordedDisplay() {
   }
 }
 
-setInterval(updateLastRecordedDisplay, 1000);
+function applyEffectiveSharingState() {
+  const now = Date.now();
+  const heartbeatFresh = (lastFreshTelemetryWallMs > 0) && ((now - lastFreshTelemetryWallMs) <= TRACKER_HEARTBEAT_TIMEOUT_MS);
+  const inStartGrace = (now <= activeGraceUntilMs);
+  const effectiveActive = Boolean(firebaseActiveFlag && (heartbeatFresh || inStartGrace));
+
+  const stateChanged = (effectiveActive !== isSharingActive);
+  const rideJustEnded = (isSharingActive === true && !effectiveActive);
+  isSharingActive = effectiveActive;
+
+  // Always keep Floating Ride Pill in sync
+  const sharingPill = document.getElementById('rideSharingBadge');
+  const sharingLabel = document.getElementById('rideSharingLabel');
+  if (sharingPill && sharingLabel) {
+    if (isSharingActive) {
+      sharingPill.className = 'sharing-pill active';
+      sharingLabel.textContent = 'SHARING ACTIVE';
+    } else {
+      sharingPill.className = 'sharing-pill stopped';
+      sharingLabel.textContent = 'STANDBY';
+    }
+  }
+
+  if (stateChanged) {
+    if (rideJustEnded) {
+      handleRideEnded();
+    }
+    updateAdminRecordingUI();
+    updateLastRecordedDisplay();
+    if (typeof updateKinematicsStandbyStatus === 'function') {
+      updateKinematicsStandbyStatus();
+    }
+  }
+}
+
+setInterval(() => {
+  applyEffectiveSharingState();
+  updateLastRecordedDisplay();
+}, 1000);
 
 // =============================================================================
 // FIREBASE REALTIME LISTENERS
 // =============================================================================
 function setupFirebaseListeners() {
+  // 0. Firebase Server Clock Offset (keeps liveness checks accurate even if phone clock drifts)
+  db.ref('.info/serverTimeOffset').on('value', (snap) => {
+    serverTimeOffsetMs = Number(snap.val()) || 0;
+  });
+
   // A. Connection Status
   db.ref('.info/connected').on('value', (snap) => {
     const badge = document.getElementById('connectionBadge');
@@ -610,33 +663,24 @@ function setupFirebaseListeners() {
     }
   });
 
-  // B. Tracker Sharing Status (tracker/active)
-  let prevSharingActiveState = null;
+  // B. Tracker Sharing Status (tracker/active) — gated by 12s live heartbeat watchdog
+  let prevFirebaseActiveFlag = null;
   db.ref('tracker/active').on('value', (snap) => {
-    const newSharingActive = (snap.val() === true);
-    const rideJustEnded = (prevSharingActiveState === true && !newSharingActive);
-    prevSharingActiveState = newSharingActive;
-    isSharingActive = newSharingActive;
-    
-    // Update Floating Ride Pill
-    const sharingPill = document.getElementById('rideSharingBadge');
-    const sharingLabel = document.getElementById('rideSharingLabel');
-    if (sharingPill && sharingLabel) {
-      if (isSharingActive) {
-        sharingPill.className = 'sharing-pill active';
-        sharingLabel.textContent = 'SHARING ACTIVE';
-      } else {
-        sharingPill.className = 'sharing-pill stopped';
-        sharingLabel.textContent = 'STANDBY';
-      }
+    const newFlag = (snap.val() === true);
+    const turnedOnLive = (prevFirebaseActiveFlag === false && newFlag === true);
+    prevFirebaseActiveFlag = newFlag;
+    firebaseActiveFlag = newFlag;
+
+    if (turnedOnLive) {
+      // Driver just pressed Button 1: grant 10s grace while the first 3s telemetry packet arrives
+      activeGraceUntilMs = Date.now() + 10000;
+    } else if (!newFlag) {
+      // Explicit stop via Button 2 -> immediate STANDBY
+      activeGraceUntilMs = 0;
+      lastFreshTelemetryWallMs = 0;
     }
 
-    // When ride ends (device stops sharing or goes standby), immediately halt active recording
-    if (rideJustEnded) {
-      handleRideEnded();
-    }
-
-    // Refresh Admin Journey Recording State & Last Recorded Display
+    applyEffectiveSharingState();
     updateAdminRecordingUI();
     updateLastRecordedDisplay();
     if (typeof updateKinematicsStandbyStatus === 'function') {
@@ -649,11 +693,50 @@ function setupFirebaseListeners() {
     const data = snap.val();
     if (!data) return;
 
-    // Only update "last active data" when the device is actively sharing!
-    // "The purpose of the record is when was the last active data we received from the device and not the current one. The last means the very last moment before the device went standby"
-    if (isSharingActive) {
-      lastActiveWallTime = Date.now();
-      lastActiveDeviceTs = data.timestamp || null;
+    const nowWall = Date.now();
+    const estServerNow = nowWall + serverTimeOffsetMs;
+    const pktSig = `${data.serverTime || ''}_${data.deviceMillis || ''}_${data.batchId || ''}_${data.timestamp || ''}`;
+    let packetIsFresh = false;
+
+    if (typeof data.serverTime === 'number' && data.serverTime > 1577836800000) {
+      // Exact Firebase server timestamp: instant stale detection even on fresh page load
+      packetIsFresh = (estServerNow - data.serverTime) <= TRACKER_HEARTBEAT_TIMEOUT_MS;
+    } else if (typeof data.timestamp === 'number' && data.timestamp > 1577836800000) {
+      // Outdoor GPS UTC epoch timestamp
+      packetIsFresh = Math.abs(estServerNow - data.timestamp) <= 15000;
+    } else if (hasHandledInitialPacket && pktSig !== lastSeenPacketSig) {
+      // Live update arrived while page is already open (new deviceMillis / batchId)
+      packetIsFresh = true;
+    } else if (!hasHandledInitialPacket && firebaseActiveFlag && pktSig !== lastSeenPacketSig) {
+      // First load with legacy indoor millis(): wait up to 7s for a second live packet before declaring STANDBY
+      activeGraceUntilMs = Math.max(activeGraceUntilMs, nowWall + 7000);
+    }
+
+    hasHandledInitialPacket = true;
+    if (pktSig !== lastSeenPacketSig) {
+      lastSeenPacketSig = pktSig;
+      try {
+        localStorage.setItem('chalok_last_seen_sig', pktSig);
+      } catch (e) {}
+    }
+
+    if (packetIsFresh) {
+      lastFreshTelemetryWallMs = nowWall;
+      activeGraceUntilMs = 0;
+    } else if (typeof data.serverTime === 'number' && data.serverTime > 1577836800000) {
+      // Preserve true historical Last Active time from Firebase server timestamp when powered off
+      lastActiveWallTime = data.serverTime - serverTimeOffsetMs;
+      lastActiveDeviceTs = data.timestamp || data.serverTime;
+    }
+
+    applyEffectiveSharingState();
+
+    // Only update "last active data" when a genuinely fresh active packet arrived
+    if (isSharingActive && packetIsFresh) {
+      lastActiveWallTime = (typeof data.serverTime === 'number' && data.serverTime > 1577836800000)
+        ? (data.serverTime - serverTimeOffsetMs)
+        : nowWall;
+      lastActiveDeviceTs = data.timestamp || data.serverTime || null;
       try {
         localStorage.setItem('chalok_last_active_record', JSON.stringify({
           wallTime: lastActiveWallTime,

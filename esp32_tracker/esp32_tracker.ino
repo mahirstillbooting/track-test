@@ -1019,6 +1019,7 @@ void updateFirebaseTelemetry(uint32_t now) {
   } else {
     payload += "\"timestamp\":" + String(now) + ",";
   }
+  payload += "\"serverTime\":{\".sv\":\"timestamp\"},";
   payload += "\"deviceMillis\":" + String(now) + ",";
   payload += "\"batchId\":" + String(batchSeq) + ",";
   payload += "\"batch\":[";
