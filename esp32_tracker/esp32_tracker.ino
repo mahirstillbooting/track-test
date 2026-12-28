@@ -126,23 +126,49 @@ struct ImuSample {
   float spd;
 };
 
-constexpr uint8_t MAX_BATCH_SAMPLES = 15; // 15 samples @ 200ms = 3.0s window
+constexpr uint8_t MAX_BATCH_SAMPLES = 20; // Holds full 15+ samples @ 200ms over every 3.0s window (zero drops)
 ImuSample batchBuf[MAX_BATCH_SAMPLES];
 uint8_t   batchCount         = 0;
 uint32_t  batchStartMs       = 0;
 uint32_t  batchSeq           = 0;
 bool      sdReady            = false;
-bool      labRecordingActive = false; // On-demand SD logging ONLY when Motion Lab recording is active
+volatile bool labRecordingActive = false; // On-demand SD logging ONLY when Motion Lab recording is active
 
 // Incoming Passenger Ride Request Sync State (/tracker/incomingRequest)
-bool      incomingReqActive  = false;
+volatile bool incomingReqActive  = false;
 String    incomingReqId      = "";
 String    activeRideId       = ""; // Tracks accepted ride so Button 2 completes & auto-saves journey
 String    incomingReqCode    = "TEST";
 String    incomingReqName    = "";
 String    lastAlertedReqId   = "";
 uint32_t  lastReqPollAt      = 0;
+uint32_t  lastLabPollAt      = 0;
 constexpr uint32_t REQ_POLL_INTERVAL_MS = 3000;
+constexpr uint32_t LAB_POLL_INTERVAL_MS = 4000;
+
+// Dual-Core FreeRTOS Cloud Bridge (Core 1 = Real-Time 5Hz Sensors/Buttons/LCD, Core 0 = HTTPS Cloud)
+SemaphoreHandle_t cloudMutex = nullptr;
+String    queuedTelemetryJson   = "";
+bool      hasQueuedTelemetry    = false;
+bool      pendingReqAccept      = false;
+String    pendingReqAcceptId    = "";
+bool      pendingReqReject      = false;
+String    pendingReqRejectId    = "";
+bool      pendingRideComplete   = false;
+String    pendingRideCompleteId = "";
+
+// Core 0 -> Core 1 safe notifications (Core 1 handles buzzer/LCD/GPS UART/sharing)
+volatile bool agpsRequested          = false;
+volatile bool agpsBootstrapReady     = false;
+volatile bool agpsGotGeoFlag         = false;
+volatile bool agpsGotUtcFlag         = false;
+double        agpsFetchedLat         = 0.0;
+double        agpsFetchedLng         = 0.0;
+String        agpsFetchedCity        = "Dhaka";
+struct tm     agpsFetchedUtc         = {};
+volatile bool notifyNewReqAlert      = false;
+volatile bool notifyAutoStartRide    = false;
+volatile bool notifyAutoStopRide     = false;
 
 enum Page {
   PAGE_GPS_LIVE,    // Real-time Speed, Sats, Lat, Lng with [SHR] indicator
@@ -166,8 +192,8 @@ Button buttons[] = {
   {BUTTON_2, false, false, 0, 0, 0, false}
 };
 
-bool sharingActive     = false; // Standby on boot; starts sharing ONLY when Button 1 is pressed
-bool pendingActiveSync = true;  // Syncs 'false' to Firebase on boot
+volatile bool sharingActive     = false; // Standby on boot; starts sharing ONLY when Button 1 is pressed
+volatile bool pendingActiveSync = true;  // Syncs 'false' to Firebase on boot
 bool wasWifiConnected  = false;
 bool lcdFound          = false;
 bool lcdBacklightState = false; // ALWAYS OFF on power-on; toggle ON/OFF ONLY via 2s hold on Button 1
@@ -454,39 +480,72 @@ bool fetchNetworkLocation(double &outLat, double &outLng, String &outCity) {
   return false;
 }
 
-// Orchestrator: Fetches Network Time, Dynamic Location & Seeds NEO-M8N
-void executeAgpsBootstrap() {
-  if (agpsInjected || WiFi.status() != WL_CONNECTED) return;
+// Core 0: Fetches NTP UTC time & Dynamic Network IP Coordinates without blocking Core 1 sensors
+void runAgpsNetworkFetchCore0() {
+  if (WiFi.status() != WL_CONNECTED) return;
 
-  forceBuzzerOff();
-  Serial.println("[A-GPS] Fetching network time & extracting 2 coordinates from modem connection...");
+  Serial.println("[A-GPS] Core 0: Fetching network time & 2 IP coordinates...");
   configTime(0, 0, NTP_SERVER_1, NTP_SERVER_2);
 
   struct tm timeinfo;
-  if (getLocalTime(&timeinfo, 2000)) {
-    injectAgpsUtcTime(timeinfo);
-  }
+  bool gotUtc = getLocalTime(&timeinfo, 2000);
 
-  // Extract Latitude (Coord 1) and Longitude (Coord 2) from connected modem network
   double netLat = 0.0;
   double netLng = 0.0;
   String city   = "Dhaka";
   bool gotGeo   = fetchNetworkLocation(netLat, netLng, city);
 
+  if (cloudMutex && xSemaphoreTake(cloudMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+    agpsGotUtcFlag = gotUtc;
+    if (gotUtc) agpsFetchedUtc = timeinfo;
+    agpsGotGeoFlag = gotGeo;
+    if (gotGeo) {
+      agpsFetchedLat  = netLat;
+      agpsFetchedLng  = netLng;
+      agpsFetchedCity = city;
+    }
+    agpsBootstrapReady = true;
+    xSemaphoreGive(cloudMutex);
+  }
+}
+
+// Core 1: Applies fetched A-GPS coordinates/time safely to UART2 & LCD
+void applyAgpsResultCore1() {
+  if (!agpsBootstrapReady) return;
+
+  bool gotUtc = false;
+  bool gotGeo = false;
+  struct tm utcCopy = {};
+  double netLat = 0.0;
+  double netLng = 0.0;
+  String city   = "Dhaka";
+
+  if (cloudMutex && xSemaphoreTake(cloudMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+    gotUtc = agpsGotUtcFlag;
+    utcCopy = agpsFetchedUtc;
+    gotGeo = agpsGotGeoFlag;
+    netLat = agpsFetchedLat;
+    netLng = agpsFetchedLng;
+    city   = agpsFetchedCity;
+    agpsBootstrapReady = false;
+    xSemaphoreGive(cloudMutex);
+  }
+
+  if (gotUtc) {
+    injectAgpsUtcTime(utcCopy);
+  }
+
   if (gotGeo) {
-    lastKnownLat = netLat;
-    lastKnownLng = netLng;
-    networkCity  = city;
+    lastKnownLat   = netLat;
+    lastKnownLng   = netLng;
+    networkCity    = city;
     indoorAssisted = true;
 
-    // Immediately show both extracted coordinates on the LCD
     char coordBuf[17];
     snprintf(coordBuf, sizeof(coordBuf), "%.4f,%.4f", netLat, netLng);
     lcdConfirmation("A-GPS EXTRACTED", coordBuf);
-
     Serial.printf("[A-GPS] 2 Coordinates Confirmed: Lat=%.6f, Lon=%.6f [%s]\n", netLat, netLng, city.c_str());
   } else {
-    // If modem has no active data routing yet, fall back to last real fix in flash
     prefs.begin("chalok", true);
     lastKnownLat = prefs.getDouble("lat", lastKnownLat);
     lastKnownLng = prefs.getDouble("lng", lastKnownLng);
@@ -495,105 +554,110 @@ void executeAgpsBootstrap() {
     Serial.printf("[A-GPS] Loaded Flash Memory Coordinates: %.6f, %.6f\n", lastKnownLat, lastKnownLng);
   }
 
-  // Inject the 2 coordinates into NEO-M8N GNSS receiver
   injectAgpsPosition(lastKnownLat, lastKnownLng);
-
   agpsInjected = true;
-  triggerBuzzerChirp(1, 40);
+  triggerBuzzerChirp(1, 35);
   Serial.println("[A-GPS] Bootstrap complete! Search window narrowed with extracted 2 coordinates.");
 }
 
 // ======================================================
-// FIREBASE REST API HELPERS (ESP32 2.x/3.x/4.x TLS SAFE)
+// FIREBASE REST API HELPERS (CORE 0 ONLY - KEEP-ALIVE TLS)
 // ======================================================
+static WiFiClientSecure fbClient;
+static HTTPClient       fbHttp;
+static bool             fbTlsInit = false;
+
+void ensureFbClientInit() {
+  if (!fbTlsInit) {
+    fbClient.setInsecure(); // Required for HTTPS on ESP32 Arduino Core 4.0.0+
+    fbHttp.setReuse(true);  // Reuses persistent TLS socket (~200ms vs ~1200ms cold handshake)
+    fbTlsInit = true;
+  }
+}
+
+void resetFbConnection() {
+  fbHttp.end();
+  fbClient.stop();
+}
+
 bool firebasePUT(const String &path, const String &json) {
   if (WiFi.status() != WL_CONNECTED) return false;
+  ensureFbClientInit();
 
-  forceBuzzerOff();
-
-  WiFiClientSecure client;
-  client.setInsecure(); // Required for HTTPS on ESP32 Arduino Core 4.0.0+
-
-  HTTPClient http;
   String url = String(FIREBASE_HOST) + path + ".json";
-  if (!http.begin(client, url)) {
-    client.stop();
-    forceBuzzerOff();
-    return false;
+  for (uint8_t attempt = 0; attempt < 2; ++attempt) {
+    if (!fbHttp.begin(fbClient, url)) {
+      resetFbConnection();
+      continue;
+    }
+    fbHttp.setTimeout(2500);
+    fbHttp.addHeader("Content-Type", "application/json");
+    int httpCode = fbHttp.PUT(json);
+    if (httpCode >= 200 && httpCode < 300) {
+      return true;
+    }
+    Serial.printf("[FIREBASE] PUT %s attempt %u failed (code=%d)\n", path.c_str(), attempt + 1, httpCode);
+    resetFbConnection();
   }
-  http.setTimeout(2500); // Safe for 4G TLS handshake without stalling loop
-  http.addHeader("Content-Type", "application/json");
-
-  int httpCode = http.PUT(json);
-  http.end();
-  client.stop();
-
-  if (httpCode < 200 || httpCode >= 300) {
-    Serial.printf("[FIREBASE] PUT %s failed (code=%d)\n", path.c_str(), httpCode);
-  }
-
-  forceBuzzerOff();
-  return (httpCode >= 200 && httpCode < 300);
+  return false;
 }
 
 bool firebaseDELETE(const String &path) {
   if (WiFi.status() != WL_CONNECTED) return false;
+  ensureFbClientInit();
 
-  forceBuzzerOff();
-
-  WiFiClientSecure client;
-  client.setInsecure();
-
-  HTTPClient http;
   String url = String(FIREBASE_HOST) + path + ".json";
-  if (!http.begin(client, url)) {
-    client.stop();
-    forceBuzzerOff();
-    return false;
+  for (uint8_t attempt = 0; attempt < 2; ++attempt) {
+    if (!fbHttp.begin(fbClient, url)) {
+      resetFbConnection();
+      continue;
+    }
+    fbHttp.setTimeout(2500);
+    int httpCode = fbHttp.sendRequest("DELETE");
+    if (httpCode >= 200 && httpCode < 300) {
+      return true;
+    }
+    resetFbConnection();
   }
-  http.setTimeout(2500);
-  int httpCode = http.sendRequest("DELETE");
-  http.end();
-  client.stop();
-
-  forceBuzzerOff();
-  return (httpCode >= 200 && httpCode < 300);
+  return false;
 }
 
-void pollIncomingRequest(uint32_t now) {
-  if (WiFi.status() != WL_CONNECTED) return;
+bool firebaseGET(const String &path, String &outBody, uint16_t timeoutMs = 2000) {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  ensureFbClientInit();
+
+  String url = String(FIREBASE_HOST) + path + ".json";
+  for (uint8_t attempt = 0; attempt < 2; ++attempt) {
+    if (!fbHttp.begin(fbClient, url)) {
+      resetFbConnection();
+      continue;
+    }
+    fbHttp.setTimeout(timeoutMs);
+    int code = fbHttp.GET();
+    if (code == 200) {
+      outBody = fbHttp.getString();
+      outBody.trim();
+      return true;
+    }
+    resetFbConnection();
+  }
+  return false;
+}
+
+void pollIncomingRequestCore0(uint32_t now) {
   if (now - lastReqPollAt < REQ_POLL_INTERVAL_MS) return;
   lastReqPollAt = now;
 
-  forceBuzzerOff();
-  WiFiClientSecure client;
-  client.setInsecure();
+  String body;
+  if (!firebaseGET("/tracker/incomingRequest", body, 1800)) return;
 
-  HTTPClient http;
-  String url = String(FIREBASE_HOST) + "/tracker/incomingRequest.json";
-  if (!http.begin(client, url)) {
-    client.stop();
-    forceBuzzerOff();
-    return;
-  }
-  http.setTimeout(2000);
-  int code = http.GET();
-  bool shouldAlertNewReq = false;
-  bool shouldChirpStarted = false;
-  if (code == 200) {
-    String body = http.getString();
-    body.trim();
+  if (cloudMutex && xSemaphoreTake(cloudMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
     if (body == "null" || body.length() < 4) {
       incomingReqActive = false;
       incomingReqId = "";
       if (activeRideId.length() > 0) {
-        // Ride ended from Passenger or Driver app -> stop sharing cleanly
         activeRideId = "";
-        if (sharingActive) {
-          sharingActive = false;
-          pendingActiveSync = true;
-          batchCount = 0;
-        }
+        notifyAutoStopRide = true;
       }
     } else {
       String st   = extractJsonString(body, "\"status\":");
@@ -607,25 +671,17 @@ void pollIncomingRequest(uint32_t now) {
         incomingReqName   = name;
         if (id != lastAlertedReqId) {
           lastAlertedReqId = id;
-          shouldAlertNewReq = true;
+          notifyNewReqAlert = true;
           Serial.printf("[DISPATCH] Incoming Ride Request! Code=%s Id=%s Passenger=%s\n",
                         incomingReqCode.c_str(), incomingReqId.c_str(), incomingReqName.c_str());
         }
       } else if (st == "active" && id.length() > 0) {
-        // Accepted from Driver app (or already accepted on ESP32) -> auto-start live tracking
         incomingReqActive = false;
         incomingReqId = "";
         if (activeRideId != id) {
           activeRideId = id;
           if (!sharingActive) {
-            batchCount = 0;
-            lastFirebaseTelemetryAt = now;
-            sharingActive = true;
-            pendingActiveSync = true;
-            page = PAGE_GPS_LIVE;
-            pageSince = now;
-            shouldChirpStarted = true;
-            Serial.printf("[DISPATCH] Active Ride %s synced -> Auto-started live tracking!\n", activeRideId.c_str());
+            notifyAutoStartRide = true;
           }
         }
       } else {
@@ -633,57 +689,105 @@ void pollIncomingRequest(uint32_t now) {
         incomingReqId = "";
       }
     }
-  }
-  http.end();
-  client.stop();
-  forceBuzzerOff();
-  if (shouldAlertNewReq) {
-    triggerBuzzerChirp(2, 45); // 2 crisp pips ONCE per incoming ride request (after HTTP closes)
-  } else if (shouldChirpStarted) {
-    triggerBuzzerChirp(1, 35);
+    xSemaphoreGive(cloudMutex);
   }
 }
 
-void pollLabRecordingFlag() {
-  if (WiFi.status() != WL_CONNECTED) return;
-  forceBuzzerOff();
+void pollLabRecordingFlagCore0(uint32_t now) {
+  if (!sharingActive) return;
+  if (now - lastLabPollAt < LAB_POLL_INTERVAL_MS) return;
+  lastLabPollAt = now;
 
-  WiFiClientSecure client;
-  client.setInsecure();
-
-  HTTPClient http;
-  String url = String(FIREBASE_HOST) + "/tracker/labRecording.json";
-  if (!http.begin(client, url)) {
-    client.stop();
-    forceBuzzerOff();
-    return;
-  }
-  http.setTimeout(2000);
-  int code = http.GET();
-  if (code == 200) {
-    String body = http.getString();
-    body.trim();
+  String body;
+  if (firebaseGET("/tracker/labRecording", body, 1500)) {
     labRecordingActive = (body == "true");
   }
-  http.end();
-  client.stop();
-  forceBuzzerOff();
 }
 
 bool syncActiveStatusToFirebase() {
-  forceBuzzerOff();
-
-  bool ok = false;
-  if (WiFi.status() == WL_CONNECTED) {
-    String json = sharingActive ? "true" : "false";
-    ok = firebasePUT("/tracker/active", json);
-  }
-
-  // Silent sync: button click already provided instant tactile chirp.
-  // Buzzer NEVER beeps on cloud activity or network delays.
+  bool activeCopy = sharingActive;
+  bool ok = firebasePUT("/tracker/active", activeCopy ? "true" : "false");
   Serial.printf("[FIREBASE] Active status synced to cloud: %s (ok=%d)\n",
-                sharingActive ? "ACTIVE" : "STANDBY", ok);
+                activeCopy ? "ACTIVE" : "STANDBY", ok);
   return ok;
+}
+
+// ======================================================
+// CORE 0 BACKGROUND CLOUD WORKER TASK (ZERO SENSOR STALLS)
+// ======================================================
+void cloudWorkerTask(void *param) {
+  (void)param;
+  uint32_t lastActiveSyncTryAt = 0;
+
+  for (;;) {
+    if (WiFi.status() != WL_CONNECTED) {
+      resetFbConnection();
+      vTaskDelay(pdMS_TO_TICKS(250));
+      continue;
+    }
+
+    uint32_t now = millis();
+
+    // 1. One-time A-GPS bootstrap (NTP + IP Geolocation)
+    if (agpsRequested && !agpsInjected && !agpsBootstrapReady) {
+      agpsRequested = false;
+      runAgpsNetworkFetchCore0();
+    }
+
+    // 2. Immediate dispatch button actions (Accept / Reject / Complete)
+    String accId = "", rejId = "", finId = "";
+    bool doAcc = false, doRej = false, doFin = false;
+    if (cloudMutex && xSemaphoreTake(cloudMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+      if (pendingReqAccept)    { doAcc = true; accId = pendingReqAcceptId;    pendingReqAccept = false;    pendingReqAcceptId = ""; }
+      if (pendingReqReject)    { doRej = true; rejId = pendingReqRejectId;    pendingReqReject = false;    pendingReqRejectId = ""; }
+      if (pendingRideComplete) { doFin = true; finId = pendingRideCompleteId; pendingRideComplete = false; pendingRideCompleteId = ""; }
+      xSemaphoreGive(cloudMutex);
+    }
+
+    if (doAcc && accId.length() > 0) {
+      firebasePUT("/ride_requests/" + accId + "/status", "\"active_ride\"");
+      firebasePUT("/tracker/incomingRequest/status", "\"active\"");
+    }
+    if (doRej && rejId.length() > 0) {
+      firebaseDELETE("/ride_requests/" + rejId);
+      firebasePUT("/tracker/incomingRequest", "null");
+    }
+    if (doFin && finId.length() > 0) {
+      firebasePUT("/ride_requests/" + finId + "/status", "\"completed\"");
+      firebasePUT("/tracker/incomingRequest", "null");
+    }
+
+    // 3. Sync /tracker/active status (with 1.5s retry until confirmed)
+    if (pendingActiveSync && (now - lastActiveSyncTryAt >= 1500)) {
+      lastActiveSyncTryAt = now;
+      if (syncActiveStatusToFirebase()) {
+        pendingActiveSync = false;
+      }
+    }
+
+    // 4. Upload queued 15-sample telemetry batch
+    String payloadToSend = "";
+    bool doUpload = false;
+    if (cloudMutex && xSemaphoreTake(cloudMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+      if (hasQueuedTelemetry) {
+        payloadToSend = queuedTelemetryJson;
+        queuedTelemetryJson = "";
+        hasQueuedTelemetry = false;
+        doUpload = true;
+      }
+      xSemaphoreGive(cloudMutex);
+    }
+    if (doUpload && payloadToSend.length() > 0) {
+      firebasePUT("/tracker/current", payloadToSend);
+    }
+
+    // 5. Lightweight incoming request & Motion Lab SD-gate polling
+    now = millis();
+    pollIncomingRequestCore0(now);
+    pollLabRecordingFlagCore0(now);
+
+    vTaskDelay(pdMS_TO_TICKS(50));
+  }
 }
 
 // ======================================================
@@ -824,10 +928,12 @@ void updateWifi(uint32_t now) {
   if (currentConnected && !wasWifiConnected) {
     pendingActiveSync = true;
     lcdConfirmation("WiFi CONNECTED", "Online");
-    triggerBuzzerChirp(1, 40);
+    triggerBuzzerChirp(1, 35);
 
-    // Bootstrap A-GPS seeding upon network attachment
-    executeAgpsBootstrap();
+    // Trigger A-GPS bootstrap asynchronously on Core 0 (never stalls Core 1!)
+    if (!agpsInjected) {
+      agpsRequested = true;
+    }
   }
   wasWifiConnected = currentConnected;
 }
@@ -913,18 +1019,10 @@ void updateStatusLeds(uint32_t now) {
 }
 
 // ======================================================
-// TELEMETRY TRANSMITTER (FIREBASE LIVE SYNC - 3s BATCH CYCLE)
+// TELEMETRY PACKAGER (CORE 1 -> QUEUES 15-SAMPLE BATCH TO CORE 0)
 // ======================================================
 void updateFirebaseTelemetry(uint32_t now) {
-  static uint32_t lastActiveSyncTryAt = 0;
-  if (WiFi.status() == WL_CONNECTED && pendingActiveSync && (now - lastActiveSyncTryAt >= 1500)) {
-    lastActiveSyncTryAt = now;
-    if (syncActiveStatusToFirebase()) {
-      pendingActiveSync = false;
-    }
-  }
-
-  // If sharing is stopped, DO NOT send telemetry (saves data & battery)
+  // If sharing is stopped, DO NOT queue telemetry (saves data & battery)
   if (!sharingActive) return;
   if (now - lastFirebaseTelemetryAt < FIREBASE_TELEMETRY_INTERVAL_MS) return;
   lastFirebaseTelemetryAt = now;
@@ -958,23 +1056,18 @@ void updateFirebaseTelemetry(uint32_t now) {
     satellites = gps.satellites.value();
   }
 
-  // 1. Check whether Motion Lab recording is active on cloud (on-demand SD gate saves SD space & power)
-  if (WiFi.status() == WL_CONNECTED) {
-    pollLabRecordingFlag();
-  }
-
-  // 2. Write to MicroSD ONLY when Motion Lab recording is active (zero SD wear/power during normal sharing)
+  // Write to MicroSD ONLY when Motion Lab recording is active (zero SD wear/power during normal sharing)
   if (labRecordingActive) {
     flushBatchToSd(lat, lng, satellites);
   }
 
-  // If Wi-Fi is temporarily offline, clear RAM buffer after any active SD save and skip cloud PUT
+  // If Wi-Fi is temporarily offline, clear RAM buffer after any active SD save and skip cloud queue
   if (WiFi.status() != WL_CONNECTED) {
     batchCount = 0;
     return;
   }
 
-  // Trigger brief 35ms ORANGE TX wink during transmission
+  // Trigger brief 35ms ORANGE TX wink on batch dispatch
   digitalWrite(LED_ORANGE, HIGH);
   txStrobeEndAt = now + 35;
 
@@ -998,7 +1091,7 @@ void updateFirebaseTelemetry(uint32_t now) {
   ++batchSeq;
 
   String payload;
-  payload.reserve(1200);
+  payload.reserve(1550);
   payload += "{";
   payload += "\"lat\":" + String(lat, 6) + ",";
   payload += "\"lng\":" + String(lng, 6) + ",";
@@ -1033,8 +1126,17 @@ void updateFirebaseTelemetry(uint32_t now) {
   }
   payload += "]}";
 
+  uint8_t sentCount = batchCount;
   batchCount = 0;
-  firebasePUT("/tracker/current", payload);
+
+  // Hand off to Core 0 in <0.1ms so Core 1 never misses a single 200ms MPU sample!
+  if (cloudMutex && xSemaphoreTake(cloudMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
+    queuedTelemetryJson = payload;
+    hasQueuedTelemetry  = true;
+    xSemaphoreGive(cloudMutex);
+  }
+  Serial.printf("[BATCH] Queued batch #%lu (%u samples @ 200ms) -> Core 0 upload\n",
+                (unsigned long)batchSeq, sentCount);
 }
 
 // ======================================================
@@ -1074,9 +1176,14 @@ void refreshLcd(uint32_t now) {
   // Synced with Driver Phone App (Code: TEST)
   // ==========================================
   if (incomingReqActive) {
-    snprintf(top, sizeof(top), "REQ:%-4.4s %-7.7s",
-             incomingReqCode.c_str(),
-             incomingReqName.length() > 0 ? incomingReqName.c_str() : "NEW");
+    String codeCopy = "TEST";
+    String nameCopy = "NEW";
+    if (cloudMutex && xSemaphoreTake(cloudMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+      if (incomingReqCode.length() > 0) codeCopy = incomingReqCode;
+      if (incomingReqName.length() > 0) nameCopy = incomingReqName;
+      xSemaphoreGive(cloudMutex);
+    }
+    snprintf(top, sizeof(top), "REQ:%-4.4s %-7.7s", codeCopy.c_str(), nameCopy.c_str());
     snprintf(bottom, sizeof(bottom), "B1:ACCEPT B2:REJ");
     lcdLine(0, top);
     lcdLine(1, bottom);
@@ -1186,18 +1293,33 @@ void readButtons(uint32_t now) {
         button.holdHandled = false;
         ++button.presses;
 
-        // BUTTON 2 (GPIO 32): Reject Incoming Request OR End Ride & Save Journey
+        // BUTTON 2 (GPIO 32): Reject Incoming Request OR End Ride & Save Journey (Non-blocking -> Core 0)
         if (i == 1) {
-          if (incomingReqActive && incomingReqId.length() > 0) {
-            String rejId = incomingReqId;
-            incomingReqActive = false;
-            incomingReqId = "";
-            firebaseDELETE("/ride_requests/" + rejId);
-            firebasePUT("/tracker/incomingRequest", "null");
+          bool handledReject = false;
+          String rejId = "";
+          String finId = "";
+          if (cloudMutex && xSemaphoreTake(cloudMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+            if (incomingReqActive && incomingReqId.length() > 0) {
+              rejId = incomingReqId;
+              incomingReqActive = false;
+              incomingReqId = "";
+              pendingReqReject = true;
+              pendingReqRejectId = rejId;
+              handledReject = true;
+            } else if (activeRideId.length() > 0) {
+              finId = activeRideId;
+              activeRideId = "";
+              pendingRideComplete = true;
+              pendingRideCompleteId = finId;
+            }
+            xSemaphoreGive(cloudMutex);
+          }
+
+          if (handledReject) {
             triggerBuzzerChirp(1, 35);
             lcdConfirmation("RIDE REJECTED", "Queue Cleared");
             Serial.printf("[DISPATCH] Button 2 Pressed -> REJECTED Ride Request %s\n", rejId.c_str());
-          } else if (sharingActive || activeRideId.length() > 0) {
+          } else if (sharingActive || finId.length() > 0) {
             if (labRecordingActive) {
               flushBatchToSd(lastKnownLat, lastKnownLng, gps.satellites.isValid() ? gps.satellites.value() : 0);
             }
@@ -1205,12 +1327,7 @@ void readButtons(uint32_t now) {
             batchCount = 0;
             sharingActive = false;
             pendingActiveSync = true;
-            if (activeRideId.length() > 0) {
-              String finId = activeRideId;
-              activeRideId = "";
-              // Marks ride completed so cloud app immediately saves the journey to /history
-              firebasePUT("/ride_requests/" + finId + "/status", "\"completed\"");
-              firebasePUT("/tracker/incomingRequest", "null");
+            if (finId.length() > 0) {
               lcdConfirmation("RIDE COMPLETED", "Journey Saved");
               Serial.printf("[DISPATCH] Button 2 Pressed -> COMPLETED Ride %s (Auto-saving journey)\n", finId.c_str());
             } else {
@@ -1227,14 +1344,22 @@ void readButtons(uint32_t now) {
         // BUTTON 1 (GPIO 23): Accept Incoming Request (Zero OTP -> Auto-Start Ride) OR Start Sharing
         if (i == 0) {
           if (!button.holdHandled && pressDuration >= 40) {
-            if (incomingReqActive && incomingReqId.length() > 0) {
-              String accId = incomingReqId;
-              incomingReqActive = false;
-              incomingReqId = "";
-              activeRideId = accId;
-              firebasePUT("/ride_requests/" + accId + "/status", "\"active_ride\"");
-              firebasePUT("/tracker/incomingRequest/status", "\"active\"");
-              // Auto-start live GPS tracking immediately so device-only drivers only press Button 1 once
+            bool handledAccept = false;
+            String accId = "";
+            if (cloudMutex && xSemaphoreTake(cloudMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+              if (incomingReqActive && incomingReqId.length() > 0) {
+                accId = incomingReqId;
+                incomingReqActive = false;
+                incomingReqId = "";
+                activeRideId = accId;
+                pendingReqAccept = true;
+                pendingReqAcceptId = accId;
+                handledAccept = true;
+              }
+              xSemaphoreGive(cloudMutex);
+            }
+
+            if (handledAccept) {
               if (WiFi.status() == WL_CONNECTED) {
                 batchCount = 0;
                 lastFirebaseTelemetryAt = now;
@@ -1346,8 +1471,44 @@ void setup() {
   showPage(PAGE_GPS_LIVE);
   refreshLcd(millis());
 
+  // Launch dedicated Core 0 Cloud Worker so Core 1 NEVER misses a 200ms MPU sample!
+  cloudMutex = xSemaphoreCreateMutex();
+  xTaskCreatePinnedToCore(cloudWorkerTask, "CloudWorker", 12288, nullptr, 1, nullptr, 0);
+
   // 1 gentle boot chirp
   triggerBuzzerChirp(1, 45);
+}
+
+void processCloudNotificationsCore1(uint32_t now) {
+  applyAgpsResultCore1();
+
+  if (notifyNewReqAlert) {
+    notifyNewReqAlert = false;
+    triggerBuzzerChirp(2, 45);
+  }
+  if (notifyAutoStartRide) {
+    notifyAutoStartRide = false;
+    if (!sharingActive && WiFi.status() == WL_CONNECTED) {
+      batchCount = 0;
+      lastFirebaseTelemetryAt = now;
+      sharingActive = true;
+      pendingActiveSync = true;
+      page = PAGE_GPS_LIVE;
+      pageSince = now;
+      triggerBuzzerChirp(1, 35);
+      lcdConfirmation("RIDE STARTED", "Tracking Live");
+    }
+  }
+  if (notifyAutoStopRide) {
+    notifyAutoStopRide = false;
+    if (sharingActive) {
+      labRecordingActive = false;
+      batchCount = 0;
+      sharingActive = false;
+      pendingActiveSync = true;
+      lcdConfirmation("RIDE COMPLETED", "STANDBY");
+    }
+  }
 }
 
 void loop() {
@@ -1355,6 +1516,7 @@ void loop() {
 
   uint32_t now = millis();
   updateWifi(now);
+  processCloudNotificationsCore1(now);
   updateStatusLeds(now);
   readButtons(now);
 
@@ -1366,9 +1528,8 @@ void loop() {
   }
 
   updateFirebaseTelemetry(now);
-  pollIncomingRequest(now);
 
-  // High-priority non-blocking buzzer engine
+  // Belt-and-suspenders buzzer guard
   updateBuzzer(millis());
 
   now = millis();
