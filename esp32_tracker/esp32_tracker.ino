@@ -168,7 +168,7 @@ bool sharingActive     = false; // Standby on boot; starts sharing ONLY when But
 bool pendingActiveSync = true;  // Syncs 'false' to Firebase on boot
 bool wasWifiConnected  = false;
 bool lcdFound          = false;
-bool lcdBacklightState = true;  // Controlled by 2-second hold on Button 1
+bool lcdBacklightState = false; // ALWAYS OFF on power-on; toggle ON/OFF ONLY via 2s hold on Button 1
 bool mpuReady          = false;
 bool mpuSampleValid    = false;
 
@@ -204,48 +204,43 @@ Page page                        = PAGE_GPS_LIVE;
 static uint32_t txStrobeEndAt = 0;
 
 // ======================================================
-// NON-BLOCKING TACTILE BUZZER ENGINE (WITH SAFETY CLAMP)
+// FAIL-SAFE BOUNDED TACTILE BUZZER ENGINE (NEVER STAYS ON)
 // ======================================================
-bool     buzzerActive   = false;
-uint8_t  beepsPending   = 0;
-uint16_t beepDurationMs = 45;
-uint32_t buzzerEndAt    = 0;
+// Hard safety shutoff: guarantees buzzer pin is strictly LOW
+void forceBuzzerOff() {
+  digitalWrite(BUZZER_PIN, LOW);
+}
 
-void triggerBuzzerChirp(uint8_t beeps = 1, uint16_t durationMs = 45) {
-  beepsPending   = beeps;
-  beepDurationMs = durationMs;
-  if (!buzzerActive && beepsPending > 0) {
-    digitalWrite(BUZZER_PIN, HIGH);
-    buzzerActive = true;
-    buzzerEndAt  = millis() + beepDurationMs;
-    --beepsPending;
+// Self-contained bounded chirp (max 2 pips, max 60ms each).
+// Always drives BUZZER_PIN LOW before returning so no blocking Wi-Fi/NTP/HTTP
+// call can ever trap the buzzer HIGH.
+void triggerBuzzerChirp(uint8_t beeps = 1, uint16_t durationMs = 35) {
+  if (beeps == 0) {
+    digitalWrite(BUZZER_PIN, LOW);
+    return;
   }
+  if (beeps > 2) beeps = 2;
+  if (durationMs > 60) durationMs = 60;
+
+  for (uint8_t i = 0; i < beeps; ++i) {
+    digitalWrite(BUZZER_PIN, HIGH);
+    delay(durationMs);
+    digitalWrite(BUZZER_PIN, LOW);
+    if (i + 1 < beeps) {
+      delay(45);
+    }
+  }
+  digitalWrite(BUZZER_PIN, LOW);
 }
 
 void updateBuzzer(uint32_t now) {
-  if (buzzerActive) {
-    if (now >= buzzerEndAt) {
-      digitalWrite(BUZZER_PIN, LOW);
-      buzzerActive = false;
-      buzzerEndAt  = now + 50; // 50ms silence between beeps
-    }
-  } else if (beepsPending > 0 && now >= buzzerEndAt) {
-    digitalWrite(BUZZER_PIN, HIGH);
-    buzzerActive = true;
-    buzzerEndAt  = now + beepDurationMs;
-    --beepsPending;
-  }
-}
-
-// HARD SAFETY SHUTOFF: Always call before network operations
-void forceBuzzerOff() {
+  (void)now;
+  // Belt-and-suspenders guard: buzzer is strictly LOW between chirps
   digitalWrite(BUZZER_PIN, LOW);
-  buzzerActive = false;
-  beepsPending = 0;
 }
 
 // ======================================================
-// LCD CONFIRMATION HELPER
+// LCD POWER & CONFIRMATION HELPER
 // ======================================================
 bool showConfirmMessage   = false;
 uint32_t confirmMessageAt = 0;
@@ -254,6 +249,18 @@ char confirmBottom[17]    = "";
 
 void lcdLine(uint8_t row, const char *line);
 
+void setLcdScreenPower(bool on) {
+  lcdBacklightState = on;
+  if (!lcdFound) return;
+  if (on) {
+    lcd.display();
+    lcd.backlight();
+  } else {
+    lcd.noBacklight();
+    lcd.noDisplay();
+  }
+}
+
 void lcdConfirmation(const char *top, const char *bottom) {
   strncpy(confirmTop, top, sizeof(confirmTop) - 1);
   confirmTop[sizeof(confirmTop) - 1] = '\0';
@@ -261,8 +268,10 @@ void lcdConfirmation(const char *top, const char *bottom) {
   confirmBottom[sizeof(confirmBottom) - 1] = '\0';
   confirmMessageAt   = millis();
   showConfirmMessage = true;
-  lcdLine(0, confirmTop);
-  lcdLine(1, confirmBottom);
+  if (lcdBacklightState) {
+    lcdLine(0, confirmTop);
+    lcdLine(1, confirmBottom);
+  }
 }
 
 // ======================================================
@@ -451,6 +460,7 @@ bool fetchNetworkLocation(double &outLat, double &outLng, String &outCity) {
 void executeAgpsBootstrap() {
   if (agpsInjected || WiFi.status() != WL_CONNECTED) return;
 
+  forceBuzzerOff();
   Serial.println("[A-GPS] Fetching network time & extracting 2 coordinates from modem connection...");
   configTime(0, 0, NTP_SERVER_1, NTP_SERVER_2);
 
@@ -968,7 +978,7 @@ void showPage(Page next) {
 }
 
 void lcdLine(uint8_t row, const char *line) {
-  if (!lcdFound) return;
+  if (!lcdFound || !lcdBacklightState) return;
   char padded[LCD_COLS + 1];
   snprintf(padded, sizeof(padded), "%-*.*s", LCD_COLS, LCD_COLS, line);
   lcd.setCursor(0, row);
@@ -976,7 +986,7 @@ void lcdLine(uint8_t row, const char *line) {
 }
 
 void refreshLcd(uint32_t now) {
-  if (!lcdFound) return;
+  if (!lcdFound || !lcdBacklightState) return;
 
   if (showConfirmMessage) {
     if (now - confirmMessageAt >= CONFIRM_MSG_MS) {
@@ -1088,14 +1098,12 @@ void readButtons(uint32_t now) {
       if (button.pressed && i == 0 && !button.holdHandled) {
         if (now - button.pressedAt >= HOLD_BACKLIGHT_MS) {
           button.holdHandled = true;
-          lcdBacklightState = !lcdBacklightState;
-          if (lcdFound) {
-            if (lcdBacklightState) lcd.backlight();
-            else lcd.noBacklight();
+          setLcdScreenPower(!lcdBacklightState);
+          triggerBuzzerChirp(1, 35); // 1 crisp tactile chirp
+          if (lcdBacklightState) {
+            lcdConfirmation("LCD SCREEN", "Turned ON");
           }
-          triggerBuzzerChirp(1, 40); // 1 crisp tactile chirp
-          lcdConfirmation("LCD BACKLIGHT", lcdBacklightState ? "Turned ON" : "Turned OFF");
-          Serial.printf("[LCD] 2s Hold on B1 -> Backlight %s (Sharing State Unaltered: %s)\n",
+          Serial.printf("[LCD] 2s Hold on B1 -> Screen %s (Sharing State Unaltered: %s)\n",
                         lcdBacklightState ? "ON" : "OFF", sharingActive ? "ACTIVE" : "STOPPED");
         }
       }
@@ -1182,14 +1190,12 @@ void readButtons(uint32_t now) {
       if (button.pressed && i == 0 && !button.holdHandled) {
         if (now - button.pressedAt >= HOLD_BACKLIGHT_MS) {
           button.holdHandled = true;
-          lcdBacklightState = !lcdBacklightState;
-          if (lcdFound) {
-            if (lcdBacklightState) lcd.backlight();
-            else lcd.noBacklight();
+          setLcdScreenPower(!lcdBacklightState);
+          triggerBuzzerChirp(1, 35);
+          if (lcdBacklightState) {
+            lcdConfirmation("LCD SCREEN", "Turned ON");
           }
-          triggerBuzzerChirp(1, 40);
-          lcdConfirmation("LCD BACKLIGHT", lcdBacklightState ? "Turned ON" : "Turned OFF");
-          Serial.printf("[LCD] 2s Hold on B1 -> Backlight %s (Sharing State Unaltered: %s)\n",
+          Serial.printf("[LCD] 2s Hold on B1 -> Screen %s (Sharing State Unaltered: %s)\n",
                         lcdBacklightState ? "ON" : "OFF", sharingActive ? "ACTIVE" : "STOPPED");
         }
       }
@@ -1223,13 +1229,9 @@ void setup() {
   lcdFound = i2cPresent(LCD_ADDRESS);
   if (lcdFound) {
     lcd.init();
-    lcd.backlight();
-    lcdBacklightState = true;
     lcd.clear();
-    lcd.setCursor(0, 0);
-    lcd.print("CHALOK ASSIST V2");
-    lcd.setCursor(0, 1);
-    lcd.print("Starting...");
+    // ALWAYS power on with LCD display + backlight strictly OFF (hold Button 1 for 2s to toggle ON)
+    setLcdScreenPower(false);
   }
 
   // Load last valid GPS coordinates from flash
