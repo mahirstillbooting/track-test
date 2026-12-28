@@ -136,6 +136,7 @@ bool      labRecordingActive = false; // On-demand SD logging ONLY when Motion L
 // Incoming Passenger Ride Request Sync State (/tracker/incomingRequest)
 bool      incomingReqActive  = false;
 String    incomingReqId      = "";
+String    activeRideId       = ""; // Tracks accepted ride so Button 2 completes & auto-saves journey
 String    incomingReqCode    = "TEST";
 String    incomingReqName    = "";
 String    lastAlertedReqId   = "";
@@ -554,12 +555,22 @@ void pollIncomingRequest(uint32_t now) {
   http.setTimeout(800);
   int code = http.GET();
   bool shouldAlertNewReq = false;
+  bool shouldChirpStarted = false;
   if (code == 200) {
     String body = http.getString();
     body.trim();
     if (body == "null" || body.length() < 4) {
       incomingReqActive = false;
       incomingReqId = "";
+      if (activeRideId.length() > 0) {
+        // Ride ended from Passenger or Driver app -> stop sharing cleanly
+        activeRideId = "";
+        if (sharingActive) {
+          sharingActive = false;
+          pendingActiveSync = true;
+          batchCount = 0;
+        }
+      }
     } else {
       String st   = extractJsonString(body, "\"status\":");
       String id   = extractJsonString(body, "\"id\":");
@@ -576,6 +587,23 @@ void pollIncomingRequest(uint32_t now) {
           Serial.printf("[DISPATCH] Incoming Ride Request! Code=%s Id=%s Passenger=%s\n",
                         incomingReqCode.c_str(), incomingReqId.c_str(), incomingReqName.c_str());
         }
+      } else if (st == "active" && id.length() > 0) {
+        // Accepted from Driver app (or already accepted on ESP32) -> auto-start live tracking
+        incomingReqActive = false;
+        incomingReqId = "";
+        if (activeRideId != id) {
+          activeRideId = id;
+          if (!sharingActive) {
+            batchCount = 0;
+            lastFirebaseTelemetryAt = now;
+            sharingActive = true;
+            pendingActiveSync = true;
+            page = PAGE_GPS_LIVE;
+            pageSince = now;
+            shouldChirpStarted = true;
+            Serial.printf("[DISPATCH] Active Ride %s synced -> Auto-started live tracking!\n", activeRideId.c_str());
+          }
+        }
       } else {
         incomingReqActive = false;
         incomingReqId = "";
@@ -585,7 +613,9 @@ void pollIncomingRequest(uint32_t now) {
   http.end();
   forceBuzzerOff();
   if (shouldAlertNewReq) {
-    triggerBuzzerChirp(2, 55); // 2 crisp pips ONCE per incoming ride request (after HTTP closes)
+    triggerBuzzerChirp(2, 45); // 2 crisp pips ONCE per incoming ride request (after HTTP closes)
+  } else if (shouldChirpStarted) {
+    triggerBuzzerChirp(1, 35);
   }
 }
 
@@ -1120,7 +1150,7 @@ void readButtons(uint32_t now) {
         button.holdHandled = false;
         ++button.presses;
 
-        // BUTTON 2 (GPIO 32): Reject Incoming Request OR Stop Sharing
+        // BUTTON 2 (GPIO 32): Reject Incoming Request OR End Ride & Save Journey
         if (i == 1) {
           if (incomingReqActive && incomingReqId.length() > 0) {
             String rejId = incomingReqId;
@@ -1131,7 +1161,7 @@ void readButtons(uint32_t now) {
             triggerBuzzerChirp(1, 35);
             lcdConfirmation("RIDE REJECTED", "Queue Cleared");
             Serial.printf("[DISPATCH] Button 2 Pressed -> REJECTED Ride Request %s\n", rejId.c_str());
-          } else if (sharingActive) {
+          } else if (sharingActive || activeRideId.length() > 0) {
             if (labRecordingActive) {
               flushBatchToSd(lastKnownLat, lastKnownLng, gps.satellites.isValid() ? gps.satellites.value() : 0);
             }
@@ -1139,27 +1169,47 @@ void readButtons(uint32_t now) {
             batchCount = 0;
             sharingActive = false;
             pendingActiveSync = true;
-            triggerBuzzerChirp(1, 30); // Instant tactile button feedback
-            lcdConfirmation("RIDE STOPPED", "STANDBY");
-            Serial.println("[BUTTON] Button 2 Pressed -> STOPPING Live Sharing!");
+            if (activeRideId.length() > 0) {
+              String finId = activeRideId;
+              activeRideId = "";
+              // Marks ride completed so cloud app immediately saves the journey to /history
+              firebasePUT("/ride_requests/" + finId + "/status", "\"completed\"");
+              firebasePUT("/tracker/incomingRequest", "null");
+              lcdConfirmation("RIDE COMPLETED", "Journey Saved");
+              Serial.printf("[DISPATCH] Button 2 Pressed -> COMPLETED Ride %s (Auto-saving journey)\n", finId.c_str());
+            } else {
+              lcdConfirmation("RIDE STOPPED", "STANDBY");
+              Serial.println("[BUTTON] Button 2 Pressed -> STOPPING Live Sharing!");
+            }
+            triggerBuzzerChirp(1, 35); // Instant bounded tactile feedback
           }
         }
       } else {
         // --- BUTTON RELEASED ---
         uint32_t pressDuration = now - button.pressedAt;
 
-        // BUTTON 1 (GPIO 23): Accept Incoming Request OR Start Sharing
+        // BUTTON 1 (GPIO 23): Accept Incoming Request (Zero OTP -> Auto-Start Ride) OR Start Sharing
         if (i == 0) {
           if (!button.holdHandled && pressDuration >= 40) {
             if (incomingReqActive && incomingReqId.length() > 0) {
               String accId = incomingReqId;
               incomingReqActive = false;
               incomingReqId = "";
-              firebasePUT("/ride_requests/" + accId + "/status", "\"accepted_pending_otp\"");
-              firebasePUT("/tracker/incomingRequest/status", "\"accepted\"");
-              triggerBuzzerChirp(2, 40);
-              lcdConfirmation("RIDE ACCEPTED", "Confirm OTP App");
-              Serial.printf("[DISPATCH] Button 1 Pressed -> ACCEPTED Ride Request %s\n", accId.c_str());
+              activeRideId = accId;
+              firebasePUT("/ride_requests/" + accId + "/status", "\"active_ride\"");
+              firebasePUT("/tracker/incomingRequest/status", "\"active\"");
+              // Auto-start live GPS tracking immediately so device-only drivers only press Button 1 once
+              if (WiFi.status() == WL_CONNECTED) {
+                batchCount = 0;
+                lastFirebaseTelemetryAt = now;
+                sharingActive = true;
+                pendingActiveSync = true;
+                page = PAGE_GPS_LIVE;
+                pageSince = now;
+              }
+              triggerBuzzerChirp(2, 35);
+              lcdConfirmation("RIDE STARTED", "Tracking Live");
+              Serial.printf("[DISPATCH] Button 1 Pressed -> ACCEPTED & STARTED Ride %s (No OTP)\n", accId.c_str());
             } else if (!sharingActive) {
               // STRICT GATE: Wi-Fi MUST be connected before sharing can start
               if (WiFi.status() != WL_CONNECTED) {

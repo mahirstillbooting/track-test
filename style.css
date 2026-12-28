@@ -4349,6 +4349,116 @@ html, body {
   border: 1px solid rgba(245, 158, 11, 0.35);
 }
 
+/* Passenger Anti-Spam Proximity Guard Box */
+.proximity-guard-box {
+  background: var(--gm-bg-canvas);
+  border: 1px solid var(--gm-border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.proximity-guard-box.ok {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.proximity-guard-box.blocked {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.08);
+}
+
+.proximity-guard-box.warn {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.proximity-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.proximity-status-text {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--gm-text-primary);
+}
+
+.proximity-guard-box.ok .proximity-status-text { color: #34d399; }
+.proximity-guard-box.blocked .proximity-status-text { color: #f87171; }
+.proximity-guard-box.warn .proximity-status-text { color: #fbbf24; }
+
+.btn-prox-refresh {
+  background: var(--gm-bg-surface);
+  border: 1px solid var(--gm-border);
+  color: var(--gm-accent-text);
+  border-radius: var(--radius-pill);
+  padding: 3px 9px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-prox-refresh:hover {
+  background: var(--gm-accent);
+  color: #041c2c;
+}
+
+.proximity-meta-sub {
+  font-size: 0.68rem;
+  color: var(--gm-text-muted);
+  line-height: 1.35;
+}
+
+.proximity-bypass-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #fbbf24;
+  cursor: pointer;
+  margin-top: 2px;
+}
+
+.proximity-bypass-row.hidden {
+  display: none !important;
+}
+
+.active-ride-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.mini-ride-stat {
+  background: var(--gm-bg-canvas);
+  border: 1px solid var(--gm-border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mini-ride-stat span {
+  font-size: 0.62rem;
+  text-transform: uppercase;
+  color: var(--gm-text-muted);
+  font-weight: 700;
+}
+
+.mini-ride-stat strong {
+  font-size: 0.88rem;
+  color: var(--gm-text-primary);
+  font-weight: 800;
+}
+
 @media (max-width: 480px) {
   .app-header .mode-tab {
     padding: 5px 8px;

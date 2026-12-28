@@ -37,6 +37,7 @@ let hasReceivedFirstFix = false;
 
 // Movement & Speed State
 let lastCoords = { lat: null, lng: null };
+let latestTrackerMeta = { sats: 0, assisted: true, fix: false };
 let lastSpeedCalcCoords = { lat: null, lng: null, time: null };
 let currentSpeedKmh = 0.0;
 let animationFrameId = null;
@@ -724,6 +725,11 @@ function setupFirebaseListeners() {
 
     // Coordinates
     if (!isNaN(lat) && !isNaN(lng)) {
+      latestTrackerMeta = {
+        sats: sats,
+        assisted: Boolean(data.assisted),
+        fix: data.fix === true
+      };
       // Pass through Kinematic Filter (cancels multipath wall bounces)
       const smoothed = applyKinematicFilter(lat, lng, sats);
       const sLat = smoothed.lat;
@@ -778,11 +784,17 @@ function setupFirebaseListeners() {
 
       // If Admin has started recording journey, append point with 5-layer GPS anomaly protection
       if (isRecordingTrip) {
-        handleTripPointRecording(sLat, sLng, {
-          sats,
-          assisted: Boolean(data.assisted),
-          fix: data.fix === true
-        });
+        handleTripPointRecording(sLat, sLng, latestTrackerMeta);
+      }
+
+      // If a Passenger-Driver paired ride is active, auto-record its route & fare too
+      if (typeof handleActiveRidePoint === 'function') {
+        handleActiveRidePoint(sLat, sLng, latestTrackerMeta);
+      }
+
+      // Keep Passenger proximity anti-spam bar updated live
+      if (typeof updatePassengerProximityUI === 'function') {
+        updatePassengerProximityUI();
       }
     }
   });
@@ -1878,7 +1890,7 @@ function showModeSwitchToast(mode) {
         <circle cx="12" cy="7" r="4"></circle>
       </svg>
     `;
-    textEl.textContent = 'Passenger Profile Active (Request & OTP)';
+    textEl.textContent = 'Passenger Profile Active (Code & Proximity)';
   } else {
     toast.classList.remove('admin-active');
     iconWrap.innerHTML = `
@@ -1917,6 +1929,9 @@ function setAppMode(mode, triggeredByUser = false) {
   if (fareConfigPanel) fareConfigPanel.classList.toggle('hidden', mode !== 'admin');
 
   updateAdminRecordingUI();
+  if (mode === 'passenger' && typeof requestPassengerLocation === 'function') {
+    requestPassengerLocation();
+  }
   if (typeof renderRideDispatchPanels === 'function') {
     renderRideDispatchPanels();
   }
@@ -1947,21 +1962,43 @@ function setupModeSwitcher() {
 }
 
 // =============================================================================
-// PASSENGER RIDE REQUEST (CODE 'TEST'), QUEUE, DRIVER POPUP & ESP32 SYNC ENGINE
+// PASSENGER STREET-HAIL PAIRING (CODE 'TEST' + 50m ANTI-SPAM + ZERO OTP + AUTO-SAVE)
 // =============================================================================
 const VALID_TEST_VEHICLE_CODE = 'TEST';
+const STRICT_PROXIMITY_METERS = 50; // Passenger must stand within 50 m of rickshaw to prevent spam
 let rideRequestsMap = {};
 let localPassengerRequestId = null;
 let dismissedPopupReqIds = new Set();
 let lastChimedReqId = null;
 let activePopupReqId = null;
+let savedRideIds = new Set();
+
+let passengerGeo = {
+  lat: null,
+  lng: null,
+  accuracy: null,
+  updatedAt: null,
+  status: 'idle', // 'idle' | 'locating' | 'ready' | 'error'
+  errorMsg: ''
+};
+
+let activeRideSession = {
+  reqId: null,
+  reqMeta: null,
+  startTime: null,
+  timerInterval: null,
+  points: [],
+  totalDistMeters: 0,
+  lastCoord: null,
+  lastTime: null,
+  anomalyRejectedCount: 0,
+  unverifiedPoints: 0,
+  polyline: null
+};
+
 try {
   localPassengerRequestId = localStorage.getItem('chalok_passenger_req_id') || null;
 } catch (e) {}
-
-function generateRideOtp() {
-  return String(Math.floor(1000 + Math.random() * 9000));
-}
 
 function saveLocalPassengerRequestId(reqId) {
   localPassengerRequestId = reqId;
@@ -1993,6 +2030,137 @@ function playDriverNotificationBeep() {
   } catch (e) {}
 }
 
+function formatDistanceHuman(meters) {
+  if (meters === null || meters === undefined || isNaN(meters)) return '--';
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return `${(meters / 1000).toFixed(2)} km`;
+}
+
+function requestPassengerLocation() {
+  if (!navigator.geolocation) {
+    passengerGeo.status = 'error';
+    passengerGeo.errorMsg = 'Phone browser does not support GPS location.';
+    updatePassengerProximityUI();
+    return;
+  }
+  passengerGeo.status = 'locating';
+  updatePassengerProximityUI();
+
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      passengerGeo.lat = pos.coords.latitude;
+      passengerGeo.lng = pos.coords.longitude;
+      passengerGeo.accuracy = Math.round(pos.coords.accuracy || 0);
+      passengerGeo.updatedAt = Date.now();
+      passengerGeo.status = 'ready';
+      passengerGeo.errorMsg = '';
+      updatePassengerProximityUI();
+    },
+    (err) => {
+      passengerGeo.status = 'error';
+      passengerGeo.errorMsg = err && err.code === 1
+        ? 'Location permission denied. Allow GPS on your phone to verify you are near the rickshaw.'
+        : 'Could not read phone GPS. Tap Locate Me outdoors or allow location access.';
+      updatePassengerProximityUI();
+    },
+    { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 }
+  );
+}
+
+function evaluatePassengerProximity() {
+  const trackerIs3d = (latestTrackerMeta.fix === true || (latestTrackerMeta.sats || 0) >= 4) && !latestTrackerMeta.assisted;
+  const hasTracker = (lastCoords.lat !== null && lastCoords.lng !== null);
+  const hasPax = (passengerGeo.lat !== null && passengerGeo.lng !== null);
+  const bypassChk = document.getElementById('chkIndoorAgpsBypass');
+  const indoorBypassAllowed = !trackerIs3d && Boolean(bypassChk && bypassChk.checked);
+
+  if (!hasTracker) {
+    return {
+      allowed: indoorBypassAllowed,
+      trackerIs3d,
+      distMeters: null,
+      stateCls: 'warn',
+      title: 'Waiting for Rickshaw Location',
+      detail: 'Tracker coordinates not received yet. Ensure tracker is connected to Wi-Fi.',
+      showIndoorBypass: !trackerIs3d
+    };
+  }
+
+  if (!hasPax) {
+    return {
+      allowed: indoorBypassAllowed,
+      trackerIs3d,
+      distMeters: null,
+      stateCls: passengerGeo.status === 'error' ? 'blocked' : 'checking',
+      title: passengerGeo.status === 'locating' ? 'Locating your phone GPS...' : 'Phone GPS Required (Anti-Spam)',
+      detail: passengerGeo.errorMsg || `Tap "Locate Me" to verify you are standing within ${STRICT_PROXIMITY_METERS} m of the rickshaw.`,
+      showIndoorBypass: !trackerIs3d
+    };
+  }
+
+  const distMeters = calcDistanceMeters(passengerGeo.lat, passengerGeo.lng, lastCoords.lat, lastCoords.lng);
+  const distStr = formatDistanceHuman(distMeters);
+
+  if (distMeters <= STRICT_PROXIMITY_METERS) {
+    return {
+      allowed: true,
+      trackerIs3d,
+      distMeters,
+      stateCls: 'ok',
+      title: `Nearby Verified (${distStr} from rickshaw)`,
+      detail: `Within ${STRICT_PROXIMITY_METERS} m anti-spam radius (Phone GPS ±${passengerGeo.accuracy || 10} m). Ready to send request.`,
+      showIndoorBypass: false
+    };
+  }
+
+  if (trackerIs3d) {
+    return {
+      allowed: false,
+      trackerIs3d: true,
+      distMeters,
+      stateCls: 'blocked',
+      title: `Blocked (Anti-Spam): ${distStr} away`,
+      detail: `Rickshaw has 3D GPS lock. You must stand within ${STRICT_PROXIMITY_METERS} m of the puller to send a ride request.`,
+      showIndoorBypass: false
+    };
+  }
+
+  // Indoors: Tracker is on coarse Wi-Fi/4G IP A-GPS (~3 km offset)
+  return {
+    allowed: indoorBypassAllowed,
+    trackerIs3d: false,
+    distMeters,
+    stateCls: indoorBypassAllowed ? 'ok' : 'warn',
+    title: indoorBypassAllowed
+      ? `Indoor A-GPS Test Mode Active (${distStr} IP offset)`
+      : `Tracker on Indoor A-GPS (${distStr} IP offset)`,
+    detail: indoorBypassAllowed
+      ? 'Indoor test override enabled because tracker has no 3D sky lock yet. Outdoor 3D rides strictly enforce 50 m.'
+      : `Tracker is indoors using 4G IP A-GPS. Step outdoors for 3D lock or check Indoor A-GPS Test Mode to test indoors.`,
+    showIndoorBypass: true
+  };
+}
+
+function updatePassengerProximityUI() {
+  const box = document.getElementById('paxProximityBox');
+  const statusEl = document.getElementById('paxProximityStatus');
+  const metaEl = document.getElementById('paxProximityMeta');
+  const bypassRow = document.getElementById('paxIndoorBypassRow');
+  const bypassChk = document.getElementById('chkIndoorAgpsBypass');
+  if (!box) return;
+
+  const res = evaluatePassengerProximity();
+  box.className = `proximity-guard-box ${res.stateCls}`;
+  if (statusEl) statusEl.textContent = res.title;
+  if (metaEl) metaEl.textContent = res.detail;
+  if (bypassRow) {
+    bypassRow.classList.toggle('hidden', !res.showIndoorBypass);
+    if (!res.showIndoorBypass && bypassChk && res.trackerIs3d) {
+      bypassChk.checked = false;
+    }
+  }
+}
+
 function syncTrackerIncomingRequest(reqObj, statusOverride = null) {
   if (!reqObj) {
     db.ref('tracker/incomingRequest').set(null).catch(() => {});
@@ -2009,40 +2177,254 @@ function syncTrackerIncomingRequest(reqObj, statusOverride = null) {
   }).catch(() => {});
 }
 
+// --- ACTIVE PASSENGER-DRIVER RIDE AUTO-RECORDING & AUTO-SAVE ---
+function formatMmSs(totalSec) {
+  const s = Math.max(0, Math.floor(totalSec));
+  const mins = String(Math.floor(s / 60)).padStart(2, '0');
+  const secs = String(s % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
+function updateActiveRideStatsUI() {
+  if (!activeRideSession.reqId) return;
+  const distKmVal = activeRideSession.totalDistMeters / 1000;
+  const distText = `${distKmVal.toFixed(2)} km`;
+  const fareText = `৳${calculateGovernmentFare(distKmVal, fareConfig)}`;
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - (activeRideSession.startTime || Date.now())) / 1000));
+  const durText = formatMmSs(elapsedSec);
+
+  const paxDist = document.getElementById('paxActiveRideDist');
+  const paxDur = document.getElementById('paxActiveRideDur');
+  const paxFare = document.getElementById('paxActiveRideFare');
+  const drvDist = document.getElementById('drvActiveRideDist');
+  const drvDur = document.getElementById('drvActiveRideDur');
+  const drvFare = document.getElementById('drvActiveFare');
+
+  if (paxDist) paxDist.textContent = distText;
+  if (paxDur) paxDur.textContent = durText;
+  if (paxFare) paxFare.textContent = fareText;
+  if (drvDist) drvDist.textContent = distText;
+  if (drvDur) drvDur.textContent = durText;
+  if (drvFare) drvFare.textContent = fareText;
+}
+
+function startActiveRideTracking(req) {
+  if (!req || !req.id) return;
+  if (activeRideSession.reqId === req.id) return;
+
+  stopActiveRideSessionCleanup();
+  activeRideSession.reqId = req.id;
+  activeRideSession.reqMeta = { ...req };
+  activeRideSession.startTime = req.acceptedAt || Date.now();
+  activeRideSession.points = [];
+  activeRideSession.totalDistMeters = 0;
+  activeRideSession.lastCoord = null;
+  activeRideSession.lastTime = Date.now();
+  activeRideSession.anomalyRejectedCount = 0;
+  activeRideSession.unverifiedPoints = 0;
+
+  if (lastCoords.lat !== null && lastCoords.lng !== null) {
+    activeRideSession.lastCoord = { lat: lastCoords.lat, lng: lastCoords.lng };
+    activeRideSession.points.push({
+      lat: lastCoords.lat,
+      lng: lastCoords.lng,
+      timestamp: Date.now(),
+      speed: currentSpeedKmh,
+      fix3d: (latestTrackerMeta.fix || latestTrackerMeta.sats >= 4) && !latestTrackerMeta.assisted
+    });
+  }
+
+  activeRideSession.timerInterval = setInterval(updateActiveRideStatsUI, 1000);
+  updateActiveRideStatsUI();
+}
+
+function handleActiveRidePoint(lat, lng, meta = {}) {
+  if (!activeRideSession.reqId) return;
+  const now = Date.now();
+  const is3dFix = (meta.fix === true || (meta.sats || 0) >= 4) && !meta.assisted;
+
+  if (!activeRideSession.lastCoord) {
+    activeRideSession.lastCoord = { lat, lng };
+    activeRideSession.lastTime = now;
+    activeRideSession.points.push({ lat, lng, timestamp: now, speed: currentSpeedKmh, fix3d: is3dFix });
+    updateActiveRideStatsUI();
+    return;
+  }
+
+  // Same 5-layer GPS anomaly guard so billable distance is protected
+  if (!is3dFix) {
+    activeRideSession.unverifiedPoints++;
+    return;
+  }
+
+  const distMeters = calcDistanceMeters(activeRideSession.lastCoord.lat, activeRideSession.lastCoord.lng, lat, lng);
+  const dtSec = Math.max(0.5, (now - (activeRideSession.lastTime || (now - 3000))) / 1000);
+  const impliedKmh = (distMeters / dtSec) * 3.6;
+
+  if (currentSpeedKmh < 1.5 && distMeters < 3.0) return;
+  if (impliedKmh > 45.0 || distMeters > 120.0) {
+    activeRideSession.anomalyRejectedCount++;
+    return;
+  }
+
+  if (distMeters >= 1.6) {
+    activeRideSession.totalDistMeters += distMeters;
+    activeRideSession.lastCoord = { lat, lng };
+    activeRideSession.lastTime = now;
+    activeRideSession.points.push({ lat, lng, timestamp: now, speed: currentSpeedKmh, fix3d: true });
+
+    if (map && !isRecordingTrip) {
+      const latLngs = chaikinSmooth(activeRideSession.points.map(p => [p.lat, p.lng]), 1);
+      if (!activeRideSession.polyline) {
+        activeRideSession.polyline = L.polyline(latLngs, {
+          color: '#10b981',
+          weight: 5,
+          opacity: 0.92,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(map);
+      } else {
+        activeRideSession.polyline.setLatLngs(latLngs);
+      }
+    }
+    updateActiveRideStatsUI();
+  }
+}
+
+function stopActiveRideSessionCleanup() {
+  if (activeRideSession.timerInterval) {
+    clearInterval(activeRideSession.timerInterval);
+    activeRideSession.timerInterval = null;
+  }
+  if (activeRideSession.polyline && map) {
+    map.removeLayer(activeRideSession.polyline);
+    activeRideSession.polyline = null;
+  }
+  activeRideSession.reqId = null;
+  activeRideSession.reqMeta = null;
+  activeRideSession.startTime = null;
+  activeRideSession.points = [];
+  activeRideSession.totalDistMeters = 0;
+  activeRideSession.lastCoord = null;
+  activeRideSession.lastTime = null;
+  activeRideSession.anomalyRejectedCount = 0;
+  activeRideSession.unverifiedPoints = 0;
+}
+
+function finalizeAndSaveActiveRide(req, removeRequest = true) {
+  if (!req || !req.id) return Promise.resolve();
+  if (savedRideIds.has(req.id)) {
+    stopActiveRideSessionCleanup();
+    return Promise.resolve();
+  }
+  savedRideIds.add(req.id);
+
+  const isSameSession = (activeRideSession.reqId === req.id);
+  const startTime = (isSameSession && activeRideSession.startTime) ? activeRideSession.startTime : (req.acceptedAt || req.createdAt || Date.now());
+  const durationSeconds = Math.max(1, Math.floor((Date.now() - startTime) / 1000));
+  const distMeters = isSameSession ? activeRideSession.totalDistMeters : 0;
+  const distanceKm = parseFloat((distMeters / 1000).toFixed(2));
+  const points = (isSameSession && activeRideSession.points.length > 0)
+    ? activeRideSession.points.slice()
+    : (lastCoords.lat !== null && lastCoords.lng !== null
+      ? [{ lat: lastCoords.lat, lng: lastCoords.lng, timestamp: Date.now(), speed: currentSpeedKmh }]
+      : []);
+
+  const estimatedFare = calculateGovernmentFare(distanceKm, fareConfig);
+  const anomalies = isSameSession ? (activeRideSession.anomalyRejectedCount || 0) : 0;
+  const unverified = isSameSession ? (activeRideSession.unverifiedPoints || 0) : 0;
+  const fareConfidence = (anomalies >= 3 || (points.length > 0 && unverified > Math.max(2, points.length * 0.25)))
+    ? 'ESTIMATED'
+    : 'VERIFIED';
+
+  const now = new Date();
+  const dateFormatted = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const timeFormatted = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  const paxName = req.passengerName || 'Passenger';
+  const vCode = req.vehicleCode || VALID_TEST_VEHICLE_CODE;
+  const tripRecord = {
+    title: `Ride: ${paxName} (${vCode})`,
+    vehicleCode: vCode,
+    passengerName: paxName,
+    originName: req.pickup || 'Street Pickup',
+    destinationName: req.destination || 'Open Destination',
+    savedAt: firebase.database.ServerValue.TIMESTAMP,
+    formattedDate: `${dateFormatted}, ${timeFormatted}`,
+    distanceKm: distanceKm,
+    estimatedFare: estimatedFare,
+    fareConfidence: fareConfidence,
+    anomalyRejectedCount: anomalies,
+    fareBillingMode: fareConfig.billingMode,
+    durationSeconds: durationSeconds,
+    durationFormatted: formatDuration(durationSeconds),
+    pointsCount: points.length,
+    startCoords: points[0] || { lat: lastCoords.lat || 0, lng: lastCoords.lng || 0 },
+    endCoords: points[points.length - 1] || { lat: lastCoords.lat || 0, lng: lastCoords.lng || 0 },
+    points: points
+  };
+
+  stopActiveRideSessionCleanup();
+
+  // Deterministic key history/ride_{req.id} prevents duplicate cards across 2 open phones
+  return db.ref('history/ride_' + req.id).set(tripRecord).then(() => {
+    if (removeRequest) {
+      db.ref('ride_requests/' + req.id).remove().catch(() => {});
+      syncTrackerIncomingRequest(null);
+    }
+    if (localPassengerRequestId === req.id) {
+      saveLocalPassengerRequestId(null);
+    }
+    reloadJourneysPage();
+  }).catch(err => {
+    console.error('Failed to auto-save ride journey:', err);
+  });
+}
+
 function renderRideDispatchPanels() {
   const allReqs = Object.keys(rideRequestsMap || {})
     .map(k => ({ ...rideRequestsMap[k], id: k }))
     .filter(r => r && r.status)
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
 
+  // If ESP32 Button 2 marked an active ride 'completed', auto-save & clear immediately
+  const completedReq = allReqs.find(r => r.status === 'completed') || null;
+  if (completedReq) {
+    finalizeAndSaveActiveRide(completedReq, true);
+  }
+
   const queuedReqs = allReqs.filter(r => r.status === 'queued');
-  const pendingOtpReq = allReqs.find(r => r.status === 'accepted_pending_otp') || null;
-  const activeConfirmedReq = allReqs.find(r => r.status === 'otp_confirmed') || null;
+  const activeRideReq = allReqs.find(r => r.status === 'active_ride' || r.status === 'otp_confirmed' || r.status === 'accepted_pending_otp') || null;
   const activeFareSummary = formatFareRuleSummary(fareConfig);
 
-  // Update Passenger & Popup Fare Policy Labels
+  if (activeRideReq) {
+    startActiveRideTracking(activeRideReq);
+  } else if (activeRideSession.reqId) {
+    stopActiveRideSessionCleanup();
+  }
+
+  // Update Passenger Fare Policy Label & Proximity Box
   const paxPolicyEl = document.getElementById('paxFarePolicyText');
   if (paxPolicyEl) paxPolicyEl.textContent = `Dhaka Govt Fare: ${activeFareSummary}`;
+  updatePassengerProximityUI();
 
   // --- A. PASSENGER PANEL ---
   const paxForm = document.getElementById('passengerRequestForm');
   const paxQueuedBox = document.getElementById('passengerQueuedBox');
-  const paxOtpBox = document.getElementById('passengerOtpBox');
   const paxActiveBox = document.getElementById('passengerActiveRideBox');
   const paxBadge = document.getElementById('passengerQueueBadge');
 
-  let myReq = localPassengerRequestId ? allReqs.find(r => r.id === localPassengerRequestId) : null;
+  let myReq = localPassengerRequestId ? allReqs.find(r => r.id === localPassengerRequestId && r.status !== 'completed') : null;
   if (!myReq && localPassengerRequestId) {
     saveLocalPassengerRequestId(null);
   }
   if (!myReq && allReqs.length > 0) {
-    myReq = activeConfirmedReq || pendingOtpReq || queuedReqs[queuedReqs.length - 1] || null;
+    myReq = activeRideReq || queuedReqs[queuedReqs.length - 1] || null;
   }
 
-  if (paxForm && paxQueuedBox && paxOtpBox && paxActiveBox) {
+  if (paxForm && paxQueuedBox && paxActiveBox) {
     paxForm.classList.add('hidden');
     paxQueuedBox.classList.add('hidden');
-    paxOtpBox.classList.add('hidden');
     paxActiveBox.classList.add('hidden');
 
     if (!myReq) {
@@ -2051,35 +2433,26 @@ function renderRideDispatchPanels() {
     } else if (myReq.status === 'queued') {
       paxQueuedBox.classList.remove('hidden');
       const pos = queuedReqs.findIndex(r => r.id === myReq.id) + 1;
-      if (paxBadge) paxBadge.textContent = `Queued (#${pos})`;
+      if (paxBadge) paxBadge.textContent = `Sent (#${pos})`;
       const posEl = document.getElementById('paxQueuePositionText');
       const detEl = document.getElementById('paxQueuedDetails');
       if (posEl) posEl.textContent = `Code: ${myReq.vehicleCode || 'TEST'} · Queue #${pos}`;
       if (detEl) {
-        detEl.textContent = `${myReq.passengerName} | ${myReq.pickup} -> ${myReq.destination}. Sent to Driver App & ESP32 Tracker (Metered: ${myReq.fareRuleSummary || activeFareSummary}).`;
+        detEl.textContent = `${myReq.passengerName} | ${myReq.pickup} -> ${myReq.destination}. Ask driver to press Button 1 on ESP32 (or Accept on app). No OTP needed.`;
       }
-    } else if (myReq.status === 'accepted_pending_otp') {
-      paxOtpBox.classList.remove('hidden');
-      if (paxBadge) paxBadge.textContent = 'OTP Pending';
-      const digitsEl = document.getElementById('paxOtpDigits');
-      if (digitsEl) digitsEl.textContent = myReq.otp || '----';
-    } else if (myReq.status === 'otp_confirmed') {
+    } else {
       paxActiveBox.classList.remove('hidden');
       if (paxBadge) paxBadge.textContent = 'On Ride';
-      const fareEl = document.getElementById('paxActiveRideFare');
       const infoEl = document.getElementById('paxActiveRideInfo');
-      const liveDistKm = isRecordingTrip ? (tripSession.totalDistMeters / 1000) : 0;
-      const liveFare = calculateGovernmentFare(liveDistKm, fareConfig);
-      if (fareEl) fareEl.textContent = `Meter: ৳${liveFare}`;
       if (infoEl) {
-        infoEl.textContent = `OTP confirmed for ${myReq.vehicleCode || 'TEST'}. Pickup: ${myReq.pickup} -> ${myReq.destination}. Fare metered per Dhaka Govt rules (${activeFareSummary}).`;
+        infoEl.textContent = `Driver accepted (${myReq.vehicleCode || 'TEST'}). ${myReq.pickup} -> ${myReq.destination}. Route & Dhaka Govt fare auto-save to Journeys on completion.`;
       }
+      updateActiveRideStatsUI();
     }
   }
 
   // --- B. DRIVER / RIDER PANEL & AUTO-POPUP MODAL ---
   const drvCountBadge = document.getElementById('driverQueueCountBadge');
-  const drvOtpBox = document.getElementById('driverOtpVerifyBox');
   const drvActiveBox = document.getElementById('driverActiveRideBox');
   const drvQueueList = document.getElementById('driverQueueList');
 
@@ -2087,37 +2460,15 @@ function renderRideDispatchPanels() {
     drvCountBadge.textContent = `${queuedReqs.length} Queued`;
   }
 
-  if (drvOtpBox) {
-    if (pendingOtpReq) {
-      drvOtpBox.classList.remove('hidden');
-      drvOtpBox.setAttribute('data-req-id', pendingOtpReq.id);
-      const fareEl = document.getElementById('drvAcceptedFare');
-      const metaEl = document.getElementById('drvAcceptedMeta');
-      if (fareEl) fareEl.textContent = `Code: ${pendingOtpReq.vehicleCode || 'TEST'}`;
-      if (metaEl) {
-        metaEl.textContent = `${pendingOtpReq.passengerName} | ${pendingOtpReq.pickup} -> ${pendingOtpReq.destination}`;
-      }
-    } else {
-      drvOtpBox.classList.add('hidden');
-      drvOtpBox.removeAttribute('data-req-id');
-      const otpInput = document.getElementById('driverOtpInput');
-      const otpErr = document.getElementById('driverOtpError');
-      if (otpInput) otpInput.value = '';
-      if (otpErr) otpErr.classList.add('hidden');
-    }
-  }
-
   if (drvActiveBox) {
-    if (activeConfirmedReq) {
+    if (activeRideReq) {
       drvActiveBox.classList.remove('hidden');
-      drvActiveBox.setAttribute('data-req-id', activeConfirmedReq.id);
-      const fareEl = document.getElementById('drvActiveFare');
+      drvActiveBox.setAttribute('data-req-id', activeRideReq.id);
       const metaEl = document.getElementById('drvActiveMeta');
-      const liveDistKm = isRecordingTrip ? (tripSession.totalDistMeters / 1000) : 0;
-      if (fareEl) fareEl.textContent = `৳${calculateGovernmentFare(liveDistKm, fareConfig)}`;
       if (metaEl) {
-        metaEl.textContent = `${activeConfirmedReq.passengerName} (${activeConfirmedReq.vehicleCode || 'TEST'}) | ${activeConfirmedReq.pickup} -> ${activeConfirmedReq.destination}`;
+        metaEl.textContent = `${activeRideReq.passengerName} (${activeRideReq.vehicleCode || 'TEST'}) | ${activeRideReq.pickup} -> ${activeRideReq.destination}`;
       }
+      updateActiveRideStatsUI();
     } else {
       drvActiveBox.classList.add('hidden');
       drvActiveBox.removeAttribute('data-req-id');
@@ -2127,14 +2478,12 @@ function renderRideDispatchPanels() {
   if (drvQueueList) {
     if (queuedReqs.length === 0) {
       drvQueueList.innerHTML = `<div class="dispatch-empty-note">${
-        pendingOtpReq
-          ? 'Accepted ride is locked until OTP is confirmed. No other queued requests.'
-          : activeConfirmedReq
-            ? 'Ride active. Queue is currently empty.'
-            : 'No ride requests in queue. Switch to Passenger profile & enter code "test" to send a request.'
+        activeRideReq
+          ? 'Ride active & auto-recording. Press Button 2 on ESP32 or tap Complete to save journey.'
+          : 'No ride requests in queue. Nearby passenger enters code "test" to ping this tracker.'
       }</div>`;
     } else {
-      const driverBusy = Boolean(pendingOtpReq || activeConfirmedReq);
+      const driverBusy = Boolean(activeRideReq);
       drvQueueList.innerHTML = queuedReqs.map((req, idx) => `
         <div class="queue-req-card">
           <div class="queue-req-top">
@@ -2144,10 +2493,10 @@ function renderRideDispatchPanels() {
           <div class="queue-req-route">
             Pickup: ${escapeHtml(req.pickup || 'Live Location')}<br>
             Dest: ${escapeHtml(req.destination || 'Open Destination')}<br>
-            Meter: ${escapeHtml(req.fareRuleSummary || activeFareSummary)}
+            Proximity: ${escapeHtml(req.proximityLabel || 'Nearby Verified')}
           </div>
           <div class="queue-req-actions">
-            <button class="btn-gm-primary" ${driverBusy ? 'disabled title="Finish or cancel current accepted ride first"' : ''} onclick="acceptQueuedRide('${req.id}')">Accept Ride</button>
+            <button class="btn-gm-primary" ${driverBusy ? 'disabled title="Finish current active ride first"' : ''} onclick="acceptQueuedRide('${req.id}')">Accept & Start Ride</button>
             <button class="btn-gm-ghost" onclick="declineQueuedRide('${req.id}')">Reject</button>
           </div>
         </div>
@@ -2158,7 +2507,7 @@ function renderRideDispatchPanels() {
   // --- C. AUTO-OPEN DRIVER INCOMING REQUEST POPUP MODAL ---
   const popupModal = document.getElementById('driverIncomingReqModal');
   if (popupModal) {
-    const driverBusy = Boolean(pendingOtpReq || activeConfirmedReq);
+    const driverBusy = Boolean(activeRideReq);
     const topQueued = queuedReqs.length > 0 ? queuedReqs[0] : null;
     const shouldShowPopup = (
       currentMode === 'rider' &&
@@ -2174,6 +2523,7 @@ function renderRideDispatchPanels() {
       const paxEl = document.getElementById('drvPopupPassenger');
       const pickEl = document.getElementById('drvPopupPickup');
       const destEl = document.getElementById('drvPopupDest');
+      const proxEl = document.getElementById('drvPopupProximity');
       const fareEl = document.getElementById('drvPopupFareRule');
 
       if (titleEl) titleEl.textContent = `New Ride Request (${topQueued.vehicleCode || 'TEST'})`;
@@ -2181,6 +2531,7 @@ function renderRideDispatchPanels() {
       if (paxEl) paxEl.textContent = topQueued.passengerName || 'Passenger';
       if (pickEl) pickEl.textContent = topQueued.pickup || 'Live Location';
       if (destEl) destEl.textContent = topQueued.destination || 'Open Destination';
+      if (proxEl) proxEl.textContent = topQueued.proximityLabel || 'Verified Nearby';
       if (fareEl) fareEl.textContent = topQueued.fareRuleSummary || activeFareSummary;
 
       popupModal.classList.remove('hidden');
@@ -2197,17 +2548,17 @@ function renderRideDispatchPanels() {
 
 function acceptQueuedRide(reqId) {
   const allReqs = Object.values(rideRequestsMap || {});
-  const busy = allReqs.some(r => r && (r.status === 'accepted_pending_otp' || r.status === 'otp_confirmed'));
+  const busy = allReqs.some(r => r && (r.status === 'active_ride' || r.status === 'otp_confirmed'));
   if (busy) {
-    alert('Another ride is already awaiting OTP or currently active. Confirm or complete it first.');
+    alert('A ride is already active. Complete it first before accepting another.');
     return;
   }
   const reqObj = rideRequestsMap[reqId];
   db.ref('ride_requests/' + reqId).update({
-    status: 'accepted_pending_otp',
+    status: 'active_ride',
     acceptedAt: Date.now()
   }).then(() => {
-    if (reqObj) syncTrackerIncomingRequest({ ...reqObj, id: reqId }, 'accepted');
+    if (reqObj) syncTrackerIncomingRequest({ ...reqObj, id: reqId }, 'active');
   }).catch(err => alert('Failed to accept ride: ' + err.message));
 }
 
@@ -2230,6 +2581,12 @@ function setupRideDispatchFlow() {
     rideRequestsMap = snap.val() || {};
     renderRideDispatchPanels();
   });
+
+  // Passenger Proximity Refresh & Indoor Bypass Checkbox
+  const btnRefreshPaxGps = document.getElementById('btnRefreshPaxGps');
+  const chkIndoorBypass = document.getElementById('chkIndoorAgpsBypass');
+  if (btnRefreshPaxGps) btnRefreshPaxGps.addEventListener('click', requestPassengerLocation);
+  if (chkIndoorBypass) chkIndoorBypass.addEventListener('change', updatePassengerProximityUI);
 
   // Driver Popup Modal buttons
   const btnPopupAccept = document.getElementById('btnPopupAcceptRide');
@@ -2256,7 +2613,7 @@ function setupRideDispatchFlow() {
   if (btnClosePopup) btnClosePopup.addEventListener('click', dismissDriverPopup);
   if (popupBackdrop) popupBackdrop.addEventListener('click', dismissDriverPopup);
 
-  // Passenger: Send new ride request using sample code 'test' -> pings Driver App + ESP32
+  // Passenger: Send new ride request using code 'test' + 50m anti-spam proximity gate (NO OTP)
   const btnSendReq = document.getElementById('btnPassengerSendRequest');
   const codeInputEl = document.getElementById('paxVehicleCodeInput');
   const codeErrEl = document.getElementById('paxCodeError');
@@ -2274,8 +2631,24 @@ function setupRideDispatchFlow() {
 
       const enteredCode = ((codeInputEl && codeInputEl.value) || '').trim().toUpperCase();
       if (enteredCode !== VALID_TEST_VEHICLE_CODE) {
-        if (codeErrEl) codeErrEl.classList.remove('hidden');
+        if (codeErrEl) {
+          codeErrEl.textContent = 'Enter valid rickshaw code "test" to send a request.';
+          codeErrEl.classList.remove('hidden');
+        }
         if (codeInputEl) codeInputEl.focus();
+        return;
+      }
+
+      // Enforce Close-Proximity Anti-Spam Gate
+      const prox = evaluatePassengerProximity();
+      if (!prox.allowed) {
+        if (codeErrEl) {
+          codeErrEl.textContent = prox.trackerIs3d
+            ? `Anti-Spam Blocked: You are ${formatDistanceHuman(prox.distMeters)} away. Move within ${STRICT_PROXIMITY_METERS} m of the rickshaw.`
+            : prox.detail;
+          codeErrEl.classList.remove('hidden');
+        }
+        if (passengerGeo.lat === null) requestPassengerLocation();
         return;
       }
       if (codeErrEl) codeErrEl.classList.add('hidden');
@@ -2286,6 +2659,11 @@ function setupRideDispatchFlow() {
         : 'Current Street Stop';
       const pickup = (pickupEl && pickupEl.value.trim()) || defaultPickup;
       const destination = (destEl && destEl.value.trim()) || 'Open Destination';
+      const proximityLabel = prox.distMeters !== null
+        ? (prox.distMeters <= STRICT_PROXIMITY_METERS
+            ? `${Math.round(prox.distMeters)} m (Verified Nearby)`
+            : `Indoor A-GPS Test (${formatDistanceHuman(prox.distMeters)} IP offset)`)
+        : 'Indoor A-GPS Test';
 
       const newRef = db.ref('ride_requests').push();
       const reqPayload = {
@@ -2295,7 +2673,9 @@ function setupRideDispatchFlow() {
         fareRuleSummary: formatFareRuleSummary(fareConfig),
         pickup,
         destination,
-        otp: generateRideOtp(),
+        proximityLabel,
+        passengerLat: passengerGeo.lat,
+        passengerLng: passengerGeo.lng,
         status: 'queued',
         createdAt: Date.now()
       };
@@ -2308,82 +2688,42 @@ function setupRideDispatchFlow() {
     });
   }
 
-  // Passenger: Cancel queued / accepted / end active ride
-  const cancelMyRide = () => {
-    const allKeys = Object.keys(rideRequestsMap || {});
-    const targetId = (localPassengerRequestId && rideRequestsMap[localPassengerRequestId])
-      ? localPassengerRequestId
-      : allKeys[allKeys.length - 1];
-    if (!targetId) return;
-    db.ref('ride_requests/' + targetId).remove().then(() => {
-      saveLocalPassengerRequestId(null);
-      syncTrackerIncomingRequest(null);
-    }).catch(err => alert('Could not update ride: ' + err.message));
-  };
-
+  // Passenger: Cancel queued request
   const btnPaxCancel = document.getElementById('btnPassengerCancelReq');
-  const btnPaxCancelAcc = document.getElementById('btnPassengerCancelAccepted');
-  const btnPaxEnd = document.getElementById('btnPassengerEndRide');
-  if (btnPaxCancel) btnPaxCancel.addEventListener('click', cancelMyRide);
-  if (btnPaxCancelAcc) btnPaxCancelAcc.addEventListener('click', cancelMyRide);
-  if (btnPaxEnd) btnPaxEnd.addEventListener('click', cancelMyRide);
-
-  // Driver: Confirm 4-digit OTP
-  const btnConfirmOtp = document.getElementById('btnDriverConfirmOtp');
-  const otpInput = document.getElementById('driverOtpInput');
-  const otpErr = document.getElementById('driverOtpError');
-  const drvOtpBox = document.getElementById('driverOtpVerifyBox');
-
-  const submitDriverOtp = () => {
-    if (!drvOtpBox || !otpInput) return;
-    const reqId = drvOtpBox.getAttribute('data-req-id');
-    const req = reqId ? rideRequestsMap[reqId] : null;
-    if (!req) return;
-
-    const entered = otpInput.value.trim();
-    if (entered !== String(req.otp)) {
-      if (otpErr) otpErr.classList.remove('hidden');
-      return;
-    }
-
-    if (otpErr) otpErr.classList.add('hidden');
-    otpInput.value = '';
-    db.ref('ride_requests/' + reqId).update({
-      status: 'otp_confirmed',
-      confirmedAt: Date.now()
-    }).catch(err => alert('Failed to confirm OTP: ' + err.message));
-  };
-
-  if (btnConfirmOtp) btnConfirmOtp.addEventListener('click', submitDriverOtp);
-  if (otpInput) {
-    otpInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') submitDriverOtp();
-      if (otpErr) otpErr.classList.add('hidden');
-    });
-  }
-
-  // Driver: Release accepted ride (cancel before OTP)
-  const btnRelease = document.getElementById('btnDriverReleaseAccepted');
-  if (btnRelease) {
-    btnRelease.addEventListener('click', () => {
-      const reqId = drvOtpBox ? drvOtpBox.getAttribute('data-req-id') : null;
-      if (!reqId) return;
-      db.ref('ride_requests/' + reqId).remove().then(() => {
+  if (btnPaxCancel) {
+    btnPaxCancel.addEventListener('click', () => {
+      const allKeys = Object.keys(rideRequestsMap || {});
+      const targetId = (localPassengerRequestId && rideRequestsMap[localPassengerRequestId])
+        ? localPassengerRequestId
+        : allKeys[allKeys.length - 1];
+      if (!targetId) return;
+      db.ref('ride_requests/' + targetId).remove().then(() => {
+        saveLocalPassengerRequestId(null);
         syncTrackerIncomingRequest(null);
-      }).catch(err => alert('Failed to cancel ride: ' + err.message));
+      }).catch(err => alert('Could not cancel request: ' + err.message));
     });
   }
 
-  // Driver: Complete active verified ride
+  // Passenger: End & Save active ride to Journeys
+  const btnPaxEnd = document.getElementById('btnPassengerEndRide');
+  if (btnPaxEnd) {
+    btnPaxEnd.addEventListener('click', () => {
+      const allReqs = Object.keys(rideRequestsMap || {}).map(k => ({ ...rideRequestsMap[k], id: k }));
+      const activeReq = allReqs.find(r => r.status === 'active_ride' || r.status === 'otp_confirmed');
+      if (!activeReq) return;
+      finalizeAndSaveActiveRide(activeReq, true).then(() => switchView('viewTrips'));
+    });
+  }
+
+  // Driver: Complete & Save active ride to Journeys
   const btnComplete = document.getElementById('btnDriverCompleteRide');
   if (btnComplete) {
     btnComplete.addEventListener('click', () => {
       const drvActiveBox = document.getElementById('driverActiveRideBox');
       const reqId = drvActiveBox ? drvActiveBox.getAttribute('data-req-id') : null;
-      if (!reqId) return;
-      db.ref('ride_requests/' + reqId).remove().then(() => {
-        syncTrackerIncomingRequest(null);
-      }).catch(err => alert('Failed to complete ride: ' + err.message));
+      const req = reqId && rideRequestsMap[reqId] ? { ...rideRequestsMap[reqId], id: reqId } : null;
+      if (!req) return;
+      finalizeAndSaveActiveRide(req, true).then(() => switchView('viewTrips'));
     });
   }
 }

@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   
   <!-- Custom Modern Charcoal, Obsidian & Material Dark Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=2.3" />
+  <link rel="stylesheet" href="style.css?v=2.4" />
 </head>
 <body class="gm-theme">
   <div class="app-layout">
@@ -153,26 +153,40 @@
         <div class="ride-controls-panel">
           <div class="sheet-grabber-bar"></div>
 
-          <!-- Passenger Ride Request & OTP Status Panel (Only visible in Passenger Mode) -->
+          <!-- Passenger Street-Hail Pairing & Proximity Panel (Only visible in Passenger Mode) -->
           <div id="passengerRidePanel" class="dispatch-panel hidden">
             <div class="dispatch-panel-header">
               <span class="dispatch-bar-title">PASSENGER RIDE PORTAL</span>
-              <span id="passengerQueueBadge" class="dispatch-count-pill">Idle</span>
+              <span id="passengerQueueBadge" class="dispatch-count-pill">Ready</span>
             </div>
 
-            <!-- State 1: Create Ride Request Form -->
+            <!-- State 1: Create Ride Request Form (Device Code + Proximity Anti-Spam) -->
             <div id="passengerRequestForm" class="dispatch-form-stack">
               <div class="fare-policy-banner" id="paxFarePolicyBanner">
                 <span class="fare-policy-dot"></span>
                 <span id="paxFarePolicyText">Dhaka Govt Fare: Min ৳20 (≤0.5 km) · 1st km ৳30 · +৳15/km</span>
               </div>
+
+              <!-- Proximity Anti-Spam Verification Bar -->
+              <div id="paxProximityBox" class="proximity-guard-box checking">
+                <div class="proximity-head-row">
+                  <span id="paxProximityStatus" class="proximity-status-text">Checking distance to rickshaw...</span>
+                  <button type="button" id="btnRefreshPaxGps" class="btn-prox-refresh" title="Refresh your phone GPS location">Locate Me</button>
+                </div>
+                <div id="paxProximityMeta" class="proximity-meta-sub">Stand within 50 m of the rickshaw puller to prevent spam requests.</div>
+                <label id="paxIndoorBypassRow" class="proximity-bypass-row hidden">
+                  <input type="checkbox" id="chkIndoorAgpsBypass">
+                  <span>Indoor A-GPS Test Mode (tracker has no 3D sky lock yet)</span>
+                </label>
+              </div>
+
               <div class="dispatch-input-row">
                 <input type="text" id="paxNameInput" class="dispatch-input" placeholder="Passenger name (e.g. Rahim)" value="Test Passenger" maxlength="32" autocomplete="off">
-                <input type="text" id="paxVehicleCodeInput" class="dispatch-input dispatch-code-input" placeholder="Code: test" value="test" maxlength="16" autocomplete="off" title="Enter sample rickshaw code: test">
+                <input type="text" id="paxVehicleCodeInput" class="dispatch-input dispatch-code-input" placeholder="Code: test" value="test" maxlength="16" autocomplete="off" title="Type rickshaw code shown on device: test">
               </div>
-              <input type="text" id="paxPickupInput" class="dispatch-input" placeholder="Pickup landmark (e.g. Aftabnagar Main Gate)" maxlength="60" autocomplete="off">
-              <input type="text" id="paxDestInput" class="dispatch-input" placeholder="Destination (optional / Open Destination)" maxlength="60" autocomplete="off">
-              <div id="paxCodeError" class="dispatch-error-text hidden">Enter valid sample rickshaw code "test" to ping this tracker and driver app.</div>
+              <input type="text" id="paxPickupInput" class="dispatch-input" placeholder="Pickup landmark (e.g. Shahid Nagar, Lalbagh)" maxlength="60" autocomplete="off">
+              <input type="text" id="paxDestInput" class="dispatch-input" placeholder="Destination (confirmed verbally with driver)" maxlength="60" autocomplete="off">
+              <div id="paxCodeError" class="dispatch-error-text hidden">Enter valid sample rickshaw code "test" to send request.</div>
               <button id="btnPassengerSendRequest" class="btn-gm-primary">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <line x1="22" y1="2" x2="11" y2="13"></line>
@@ -182,77 +196,68 @@
               </button>
             </div>
 
-            <!-- State 2: Request Queued (Waiting for Driver Accept) -->
+            <!-- State 2: Request Queued (Waiting for Driver Button 1 or App Accept) -->
             <div id="passengerQueuedBox" class="dispatch-state-box queued hidden">
               <div class="dispatch-state-head">
-                <span class="state-pill queued">QUEUED</span>
-                <span id="paxQueuePositionText" class="dispatch-meta-label">Queue #1</span>
+                <span class="state-pill queued">REQUEST SENT</span>
+                <span id="paxQueuePositionText" class="dispatch-meta-label">Code: TEST</span>
               </div>
-              <p class="dispatch-state-desc" id="paxQueuedDetails">Waiting for driver to accept your ride request...</p>
+              <p class="dispatch-state-desc" id="paxQueuedDetails">Waiting for driver to press Button 1 on the tracker (or Accept on app)...</p>
               <button id="btnPassengerCancelReq" class="btn-gm-ghost dispatch-full-btn">Cancel Request</button>
             </div>
 
-            <!-- State 3: Accepted by Driver -> OTP Issued (Locked until Driver confirms OTP) -->
-            <div id="passengerOtpBox" class="dispatch-state-box otp-pending hidden">
-              <div class="dispatch-state-head">
-                <span class="state-pill pending">ACCEPTED — OTP REQUIRED</span>
-                <span class="dispatch-meta-label">Give code to driver</span>
-              </div>
-              <div class="otp-display-strip">
-                <span class="otp-caption">YOUR RIDE OTP</span>
-                <div id="paxOtpDigits" class="otp-digits-val">----</div>
-              </div>
-              <p class="dispatch-state-desc">This request stays locked until the driver types and confirms this 4-digit OTP.</p>
-              <button id="btnPassengerCancelAccepted" class="btn-gm-ghost dispatch-full-btn">Cancel Ride</button>
-            </div>
-
-            <!-- State 4: OTP Confirmed -> Active Ride (Request Cleared from Queue) -->
+            <!-- State 3: Active Ride (Auto-Tracking & Saving Journey — No OTP Needed) -->
             <div id="passengerActiveRideBox" class="dispatch-state-box active-ride hidden">
               <div class="dispatch-state-head">
-                <span class="state-pill confirmed">OTP VERIFIED — ON RIDE</span>
-                <span id="paxActiveRideFare" class="dispatch-meta-label">৳45</span>
+                <span class="state-pill confirmed">RIDE ACTIVE — RECORDING</span>
+                <span id="paxActiveRideFare" class="dispatch-meta-label fare-accent-num">৳20</span>
               </div>
-              <p class="dispatch-state-desc" id="paxActiveRideInfo">Driver confirmed your OTP. Queue entry cleared and journey is live.</p>
-              <button id="btnPassengerEndRide" class="btn-gm-danger dispatch-full-btn">End Ride</button>
+              <div class="active-ride-mini-grid">
+                <div class="mini-ride-stat">
+                  <span>Distance</span>
+                  <strong id="paxActiveRideDist">0.00 km</strong>
+                </div>
+                <div class="mini-ride-stat">
+                  <span>Duration</span>
+                  <strong id="paxActiveRideDur">00:00</strong>
+                </div>
+              </div>
+              <p class="dispatch-state-desc" id="paxActiveRideInfo">Driver accepted your request. Route & Govt metered fare will save automatically to Journeys when completed.</p>
+              <button id="btnPassengerEndRide" class="btn-gm-danger dispatch-full-btn">End & Save Ride</button>
             </div>
           </div>
 
-          <!-- Driver Dispatch Queue & OTP Verification Panel (Only visible in Rider Mode) -->
+          <!-- Driver Dispatch Queue Panel (Only visible in Rider Mode — Optional for Smartphone Drivers) -->
           <div id="driverDispatchPanel" class="dispatch-panel">
             <div class="dispatch-panel-header">
-              <span class="dispatch-bar-title">DRIVER RIDE QUEUE & OTP</span>
+              <span class="dispatch-bar-title">DRIVER RIDE QUEUE (SYNCED WITH DEVICE)</span>
               <span id="driverQueueCountBadge" class="dispatch-count-pill">0 Queued</span>
             </div>
 
-            <!-- Active Accepted Request Awaiting Driver OTP Entry -->
-            <div id="driverOtpVerifyBox" class="dispatch-state-box otp-pending hidden">
-              <div class="dispatch-state-head">
-                <span class="state-pill pending">ENTER PASSENGER OTP</span>
-                <span id="drvAcceptedFare" class="dispatch-meta-label">৳45</span>
-              </div>
-              <div class="dispatch-passenger-meta" id="drvAcceptedMeta">Passenger: --</div>
-              <div class="otp-input-row">
-                <input type="text" id="driverOtpInput" class="dispatch-input otp-code-input" placeholder="4-digit OTP" maxlength="4" inputmode="numeric" autocomplete="off">
-                <button id="btnDriverConfirmOtp" class="btn-gm-primary otp-confirm-btn">Confirm OTP</button>
-              </div>
-              <div id="driverOtpError" class="dispatch-error-text hidden">Incorrect OTP. Ask passenger to confirm the 4-digit code.</div>
-              <button id="btnDriverReleaseAccepted" class="btn-gm-ghost dispatch-full-btn">Release / Cancel</button>
-            </div>
-
-            <!-- Active Confirmed Ride -->
+            <!-- Active Accepted Ride (Live Journey Recording & Auto-Save) -->
             <div id="driverActiveRideBox" class="dispatch-state-box active-ride hidden">
               <div class="dispatch-state-head">
-                <span class="state-pill confirmed">RIDE ACTIVE (OTP VERIFIED)</span>
-                <span id="drvActiveFare" class="dispatch-meta-label">৳45</span>
+                <span class="state-pill confirmed">ON RIDE — AUTO RECORDING</span>
+                <span id="drvActiveFare" class="dispatch-meta-label fare-accent-num">৳20</span>
               </div>
               <div class="dispatch-passenger-meta" id="drvActiveMeta">Passenger: --</div>
-              <p class="dispatch-state-desc">Request cleared from queue. Live tracking & telemetry linked to this trip.</p>
-              <button id="btnDriverCompleteRide" class="btn-gm-danger dispatch-full-btn">Complete Ride</button>
+              <div class="active-ride-mini-grid">
+                <div class="mini-ride-stat">
+                  <span>Distance</span>
+                  <strong id="drvActiveRideDist">0.00 km</strong>
+                </div>
+                <div class="mini-ride-stat">
+                  <span>Duration</span>
+                  <strong id="drvActiveRideDur">00:00</strong>
+                </div>
+              </div>
+              <p class="dispatch-state-desc">Press Button 2 on the ESP32 device or tap Complete below to finish and save this journey to Journeys.</p>
+              <button id="btnDriverCompleteRide" class="btn-gm-danger dispatch-full-btn">Complete & Save Ride</button>
             </div>
 
             <!-- Queued Incoming Requests List -->
             <div id="driverQueueList" class="driver-queue-list">
-              <div class="dispatch-empty-note">No ride requests in queue. Switch to Passenger profile to send a test request.</div>
+              <div class="dispatch-empty-note">No ride requests in queue. Nearby passenger enters code "test" to ping this tracker.</div>
             </div>
           </div>
           
@@ -1086,12 +1091,16 @@
               <span id="drvPopupDest" class="req-info-val">--</span>
             </div>
             <div class="req-info-row">
+              <span class="req-info-label">Passenger Distance</span>
+              <span id="drvPopupProximity" class="req-info-val">Verified Nearby</span>
+            </div>
+            <div class="req-info-row">
               <span class="req-info-label">Fare Meter Rule</span>
               <span id="drvPopupFareRule" class="req-info-val fare-accent-num">Min ৳20 · 1st km ৳30 · +৳15/km</span>
             </div>
           </div>
 
-          <p class="dispatch-state-desc">Accepting locks this request until the passenger shares their 4-digit OTP. You can also press Button 1 (Accept) or Button 2 (Reject) on the ESP32 device.</p>
+          <p class="dispatch-state-desc">No OTP required — accepting immediately starts live tracking and automatically saves this journey upon completion. Device-only drivers press Button 1 (Accept) or Button 2 (Reject) on the ESP32.</p>
 
           <div class="driver-req-modal-actions">
             <button id="btnPopupAcceptRide" class="btn-gm-primary">Accept Ride</button>
@@ -1148,6 +1157,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
   
   <!-- Application Script -->
-  <script src="app.js?v=2.3"></script>
+  <script src="app.js?v=2.4"></script>
 </body>
 </html>
