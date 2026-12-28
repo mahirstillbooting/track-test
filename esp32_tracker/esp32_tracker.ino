@@ -250,15 +250,13 @@ char confirmBottom[17]    = "";
 
 void lcdLine(uint8_t row, const char *line);
 
-void setLcdScreenPower(bool on) {
+void setLcdBacklight(bool on) {
   lcdBacklightState = on;
   if (!lcdFound) return;
   if (on) {
-    lcd.display();
     lcd.backlight();
   } else {
     lcd.noBacklight();
-    lcd.noDisplay();
   }
 }
 
@@ -269,10 +267,8 @@ void lcdConfirmation(const char *top, const char *bottom) {
   confirmBottom[sizeof(confirmBottom) - 1] = '\0';
   confirmMessageAt   = millis();
   showConfirmMessage = true;
-  if (lcdBacklightState) {
-    lcdLine(0, confirmTop);
-    lcdLine(1, confirmBottom);
-  }
+  lcdLine(0, confirmTop);
+  lcdLine(1, confirmBottom);
 }
 
 // ======================================================
@@ -1008,7 +1004,7 @@ void showPage(Page next) {
 }
 
 void lcdLine(uint8_t row, const char *line) {
-  if (!lcdFound || !lcdBacklightState) return;
+  if (!lcdFound) return;
   char padded[LCD_COLS + 1];
   snprintf(padded, sizeof(padded), "%-*.*s", LCD_COLS, LCD_COLS, line);
   lcd.setCursor(0, row);
@@ -1016,7 +1012,7 @@ void lcdLine(uint8_t row, const char *line) {
 }
 
 void refreshLcd(uint32_t now) {
-  if (!lcdFound || !lcdBacklightState) return;
+  if (!lcdFound) return;
 
   if (showConfirmMessage) {
     if (now - confirmMessageAt >= CONFIRM_MSG_MS) {
@@ -1128,12 +1124,10 @@ void readButtons(uint32_t now) {
       if (button.pressed && i == 0 && !button.holdHandled) {
         if (now - button.pressedAt >= HOLD_BACKLIGHT_MS) {
           button.holdHandled = true;
-          setLcdScreenPower(!lcdBacklightState);
+          setLcdBacklight(!lcdBacklightState);
           triggerBuzzerChirp(1, 35); // 1 crisp tactile chirp
-          if (lcdBacklightState) {
-            lcdConfirmation("LCD SCREEN", "Turned ON");
-          }
-          Serial.printf("[LCD] 2s Hold on B1 -> Screen %s (Sharing State Unaltered: %s)\n",
+          lcdConfirmation("LCD BACKLIGHT", lcdBacklightState ? "Turned ON" : "Turned OFF");
+          Serial.printf("[LCD] 2s Hold on B1 -> Backlight %s (Sharing State Unaltered: %s)\n",
                         lcdBacklightState ? "ON" : "OFF", sharingActive ? "ACTIVE" : "STOPPED");
         }
       }
@@ -1240,12 +1234,10 @@ void readButtons(uint32_t now) {
       if (button.pressed && i == 0 && !button.holdHandled) {
         if (now - button.pressedAt >= HOLD_BACKLIGHT_MS) {
           button.holdHandled = true;
-          setLcdScreenPower(!lcdBacklightState);
+          setLcdBacklight(!lcdBacklightState);
           triggerBuzzerChirp(1, 35);
-          if (lcdBacklightState) {
-            lcdConfirmation("LCD SCREEN", "Turned ON");
-          }
-          Serial.printf("[LCD] 2s Hold on B1 -> Screen %s (Sharing State Unaltered: %s)\n",
+          lcdConfirmation("LCD BACKLIGHT", lcdBacklightState ? "Turned ON" : "Turned OFF");
+          Serial.printf("[LCD] 2s Hold on B1 -> Backlight %s (Sharing State Unaltered: %s)\n",
                         lcdBacklightState ? "ON" : "OFF", sharingActive ? "ACTIVE" : "STOPPED");
         }
       }
@@ -1279,9 +1271,10 @@ void setup() {
   lcdFound = i2cPresent(LCD_ADDRESS);
   if (lcdFound) {
     lcd.init();
+    lcd.display();
+    // ALWAYS power on with ONLY the backlight OFF (text stays visible; hold Button 1 for 2s to toggle backlight)
+    setLcdBacklight(false);
     lcd.clear();
-    // ALWAYS power on with LCD display + backlight strictly OFF (hold Button 1 for 2s to toggle ON)
-    setLcdScreenPower(false);
   }
 
   // Load last valid GPS coordinates from flash
