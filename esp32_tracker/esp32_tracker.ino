@@ -46,6 +46,7 @@
 #include <SPI.h>
 #include <SD.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <time.h>
 #include <Preferences.h>
@@ -503,21 +504,33 @@ void executeAgpsBootstrap() {
 }
 
 // ======================================================
-// FIREBASE REST API HELPERS (WITH ANTI-STALL TIMEOUT)
+// FIREBASE REST API HELPERS (ESP32 2.x/3.x/4.x TLS SAFE)
 // ======================================================
 bool firebasePUT(const String &path, const String &json) {
   if (WiFi.status() != WL_CONNECTED) return false;
 
   forceBuzzerOff();
 
+  WiFiClientSecure client;
+  client.setInsecure(); // Required for HTTPS on ESP32 Arduino Core 4.0.0+
+
   HTTPClient http;
   String url = String(FIREBASE_HOST) + path + ".json";
-  http.begin(url);
-  http.setTimeout(1200); // 1.2s tight timeout prevents loop stalling
+  if (!http.begin(client, url)) {
+    client.stop();
+    forceBuzzerOff();
+    return false;
+  }
+  http.setTimeout(2500); // Safe for 4G TLS handshake without stalling loop
   http.addHeader("Content-Type", "application/json");
 
   int httpCode = http.PUT(json);
   http.end();
+  client.stop();
+
+  if (httpCode < 200 || httpCode >= 300) {
+    Serial.printf("[FIREBASE] PUT %s failed (code=%d)\n", path.c_str(), httpCode);
+  }
 
   forceBuzzerOff();
   return (httpCode >= 200 && httpCode < 300);
@@ -528,12 +541,20 @@ bool firebaseDELETE(const String &path) {
 
   forceBuzzerOff();
 
+  WiFiClientSecure client;
+  client.setInsecure();
+
   HTTPClient http;
   String url = String(FIREBASE_HOST) + path + ".json";
-  http.begin(url);
-  http.setTimeout(1200);
+  if (!http.begin(client, url)) {
+    client.stop();
+    forceBuzzerOff();
+    return false;
+  }
+  http.setTimeout(2500);
   int httpCode = http.sendRequest("DELETE");
   http.end();
+  client.stop();
 
   forceBuzzerOff();
   return (httpCode >= 200 && httpCode < 300);
@@ -545,10 +566,17 @@ void pollIncomingRequest(uint32_t now) {
   lastReqPollAt = now;
 
   forceBuzzerOff();
+  WiFiClientSecure client;
+  client.setInsecure();
+
   HTTPClient http;
   String url = String(FIREBASE_HOST) + "/tracker/incomingRequest.json";
-  http.begin(url);
-  http.setTimeout(800);
+  if (!http.begin(client, url)) {
+    client.stop();
+    forceBuzzerOff();
+    return;
+  }
+  http.setTimeout(2000);
   int code = http.GET();
   bool shouldAlertNewReq = false;
   bool shouldChirpStarted = false;
@@ -607,6 +635,7 @@ void pollIncomingRequest(uint32_t now) {
     }
   }
   http.end();
+  client.stop();
   forceBuzzerOff();
   if (shouldAlertNewReq) {
     triggerBuzzerChirp(2, 45); // 2 crisp pips ONCE per incoming ride request (after HTTP closes)
@@ -619,10 +648,17 @@ void pollLabRecordingFlag() {
   if (WiFi.status() != WL_CONNECTED) return;
   forceBuzzerOff();
 
+  WiFiClientSecure client;
+  client.setInsecure();
+
   HTTPClient http;
   String url = String(FIREBASE_HOST) + "/tracker/labRecording.json";
-  http.begin(url);
-  http.setTimeout(800);
+  if (!http.begin(client, url)) {
+    client.stop();
+    forceBuzzerOff();
+    return;
+  }
+  http.setTimeout(2000);
   int code = http.GET();
   if (code == 200) {
     String body = http.getString();
@@ -630,10 +666,11 @@ void pollLabRecordingFlag() {
     labRecordingActive = (body == "true");
   }
   http.end();
+  client.stop();
   forceBuzzerOff();
 }
 
-void syncActiveStatusToFirebase() {
+bool syncActiveStatusToFirebase() {
   forceBuzzerOff();
 
   bool ok = false;
@@ -646,6 +683,7 @@ void syncActiveStatusToFirebase() {
   // Buzzer NEVER beeps on cloud activity or network delays.
   Serial.printf("[FIREBASE] Active status synced to cloud: %s (ok=%d)\n",
                 sharingActive ? "ACTIVE" : "STANDBY", ok);
+  return ok;
 }
 
 // ======================================================
@@ -878,9 +916,12 @@ void updateStatusLeds(uint32_t now) {
 // TELEMETRY TRANSMITTER (FIREBASE LIVE SYNC - 3s BATCH CYCLE)
 // ======================================================
 void updateFirebaseTelemetry(uint32_t now) {
-  if (WiFi.status() == WL_CONNECTED && pendingActiveSync) {
-    syncActiveStatusToFirebase();
-    pendingActiveSync = false;
+  static uint32_t lastActiveSyncTryAt = 0;
+  if (WiFi.status() == WL_CONNECTED && pendingActiveSync && (now - lastActiveSyncTryAt >= 1500)) {
+    lastActiveSyncTryAt = now;
+    if (syncActiveStatusToFirebase()) {
+      pendingActiveSync = false;
+    }
   }
 
   // If sharing is stopped, DO NOT send telemetry (saves data & battery)
