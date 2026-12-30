@@ -3146,6 +3146,23 @@ html, body {
   border-color: #b71c1c;
 }
 
+.btn-kin-record.finishing {
+  background: #f59e0b;
+  color: #141414;
+  border-color: #fbbf24;
+  cursor: wait;
+}
+
+.btn-kin-record.finishing .record-orb {
+  background: #141414;
+  animation: pulse-fast 0.8s ease-in-out infinite;
+}
+
+@keyframes pulse-fast {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+
 .btn-kin-record.disabled-standby {
   background: var(--gm-bg-canvas) !important;
   color: var(--gm-text-muted) !important;

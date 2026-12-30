@@ -3163,9 +3163,19 @@ const KINEMATIC_MANEUVERS = {
   }
 };
 
+const KIN_BATCH_CYCLE_MS = 3000;
+const KIN_STOP_TAIL_GRACE_MS = 3800; // Max wait past the 3s multiple for the final in-flight ESP32 batch
+
 let currentManeuverKey = 'speed_breaker';
+let kinRecordingManeuverKey = 'speed_breaker';
 let isKinRecording = false;
+let isKinStopPending = false;
 let kinRecordStartTime = 0;
+let kinStopRequestedAtMs = 0;
+let kinStopTargetElapsedMs = 0;
+let kinStopTailBatchReceived = false;
+let kinStopHardDeadlineMs = 0;
+let kinLastBatchArrivalMs = 0;
 let kinRecordTimerInterval = null;
 let kinSamplingInterval = null;
 let kinCurrentRunSamples = [];
@@ -3254,9 +3264,9 @@ function updateKinematicsStandbyStatus() {
     }
   }
 
-  // Safety: If device went into standby during an active recording run, halt and save
+  // Safety: If device went into standby during an active recording run, halt and save immediately
   if (isKinRecording && !isSharingActive) {
-    stopKinematicsRecording();
+    stopKinematicsRecording(true);
     alert("Recording halted: Tracker went into STANDBY mode. The recorded run has been saved.");
     return;
   }
@@ -3265,11 +3275,11 @@ function updateKinematicsStandbyStatus() {
     const cfg = KINEMATIC_MANEUVERS[currentManeuverKey];
     if (!isSharingActive) {
       btnRecord.classList.add('disabled-standby');
-      btnRecord.classList.remove('idle', 'recording');
+      btnRecord.classList.remove('idle', 'recording', 'finishing');
       btnRecord.title = 'Device is currently on standby. Press sharing button on tracker to record.';
       btnText.textContent = 'Standby - Start Sharing First';
     } else {
-      btnRecord.classList.remove('disabled-standby');
+      btnRecord.classList.remove('disabled-standby', 'finishing');
       btnRecord.classList.add('idle');
       btnRecord.title = '';
       btnText.textContent = `Start Recording ${cfg ? cfg.name : ''}`;
@@ -3365,10 +3375,14 @@ function updateKinematicsHUDElements(telem) {
 }
 
 let lastProcessedKinBatchId = null;
+let latestReceivedKinBatchId = null;
 let lastProcessedDeviceMillis = null;
 
 function updateKinematicsTelemetry(telem) {
   kinLastStreamTime = Date.now();
+  if (telem.batchId !== undefined && telem.batchId !== null) {
+    latestReceivedKinBatchId = telem.batchId;
+  }
   latestTelemSnapshot = {
     ax: telem.ax,
     ay: telem.ay,
@@ -3384,16 +3398,24 @@ function updateKinematicsTelemetry(telem) {
 
   // If currently recording and device is active, unpack real hardware samples (zero fake duplicates)
   if (isKinRecording && isSharingActive) {
+    let ingestedFreshPacket = false;
+
     if (Array.isArray(telem.batch) && telem.batch.length > 0 && telem.batchId !== lastProcessedKinBatchId) {
       lastProcessedKinBatchId = telem.batchId;
       const arrivalNow = Date.now();
+      kinLastBatchArrivalMs = arrivalNow;
       const lastItem = telem.batch[telem.batch.length - 1];
       const totalSpanMs = Array.isArray(lastItem) ? (Number(lastItem[0]) || 0) : 0;
-      const batchOriginMs = arrivalNow - totalSpanMs;
+      // Account for ~300ms ESP32->Firebase->browser transit so pre-start samples never bleed past Start
+      const estimatedBatchEndMs = arrivalNow - 300;
+      const batchOriginMs = estimatedBatchEndMs - totalSpanMs;
 
       telem.batch.forEach(item => {
         if (!Array.isArray(item) || item.length < 7) return;
         const dtMs = Number(item[0]) || 0;
+        const sampleTs = batchOriginMs + dtMs;
+        // Strictly ignore any cached/pre-recorded MPU samples taken before Start Recording was clicked
+        if (sampleTs < kinRecordStartTime) return;
         recordKinematicsSample({
           ax: Number(item[1]) || 0,
           ay: Number(item[2]) || 0,
@@ -3402,15 +3424,24 @@ function updateKinematicsTelemetry(telem) {
           roll: Number(item[5]) || 0,
           tilt: Number(item[6]) || 0,
           speed: item.length >= 8 ? (Number(item[7]) || 0) : (telem.speed || 0)
-        }, batchOriginMs + dtMs);
+        }, sampleTs);
       });
+      ingestedFreshPacket = true;
     } else if (!telem.batch) {
       // Fallback for older firmware without batching: record only when a fresh hardware packet arrives
       const devKey = telem.deviceMillis || telem.timestamp;
       if (devKey !== lastProcessedDeviceMillis) {
         lastProcessedDeviceMillis = devKey;
-        recordKinematicsSample(latestTelemSnapshot, Date.now());
+        kinLastBatchArrivalMs = Date.now();
+        recordKinematicsSample(latestTelemSnapshot, kinLastBatchArrivalMs);
+        ingestedFreshPacket = true;
       }
+    }
+
+    // If user already tapped Stop and we were waiting for the final 3s batch to arrive, finalize as soon as eligible
+    if (ingestedFreshPacket && isKinStopPending) {
+      kinStopTailBatchReceived = true;
+      maybeFinalizePendingKinStop();
     }
   }
 }
@@ -3421,7 +3452,8 @@ function recordKinematicsSample(snap, customTimestampMs = null) {
   const d = new Date(now);
   const timeStr = d.toTimeString().split(' ')[0] + '.' + String(d.getMilliseconds()).padStart(3, '0');
 
-  const maneuverCfg = KINEMATIC_MANEUVERS[currentManeuverKey];
+  const activeKey = isKinRecording ? kinRecordingManeuverKey : currentManeuverKey;
+  const maneuverCfg = KINEMATIC_MANEUVERS[activeKey];
   const classification = maneuverCfg && maneuverCfg.classifySample ? maneuverCfg.classifySample(snap) : { text: 'STEADY', cls: 'tag-steady' };
 
   const sample = {
@@ -3452,6 +3484,30 @@ function recordKinematicsSample(snap, customTimestampMs = null) {
   }
 }
 
+function updateKinPendingStopButtonUI(elapsedMs) {
+  const btnText = document.getElementById('kinRecordBtnText');
+  if (!btnText || !isKinStopPending) return;
+  const targetSec = Math.round(kinStopTargetElapsedMs / 1000);
+  if (elapsedMs < kinStopTargetElapsedMs) {
+    const remSec = Math.max(0.1, (kinStopTargetElapsedMs - elapsedMs) / 1000);
+    btnText.textContent = `Finishing at ${targetSec}s (${remSec.toFixed(1)}s)...`;
+  } else {
+    btnText.textContent = `Syncing final 3s batch...`;
+  }
+}
+
+function maybeFinalizePendingKinStop() {
+  if (!isKinRecording || !isKinStopPending) return;
+  const now = Date.now();
+  const elapsedMs = now - kinRecordStartTime;
+  const reachedMultiple = elapsedMs >= kinStopTargetElapsedMs;
+  const hitHardDeadline = now >= kinStopHardDeadlineMs;
+
+  if ((reachedMultiple && kinStopTailBatchReceived) || hitHardDeadline) {
+    finalizeKinematicsRecording();
+  }
+}
+
 function startKinematicsRecording() {
   // Prevent recording if device is on standby
   if (!isSharingActive) {
@@ -3459,11 +3515,17 @@ function startKinematicsRecording() {
     return;
   }
 
-  const cfg = KINEMATIC_MANEUVERS[currentManeuverKey];
+  kinRecordingManeuverKey = currentManeuverKey;
   isKinRecording = true;
+  isKinStopPending = false;
   kinRecordStartTime = Date.now();
+  kinStopRequestedAtMs = 0;
+  kinStopTargetElapsedMs = 0;
+  kinStopTailBatchReceived = false;
+  kinStopHardDeadlineMs = 0;
+  kinLastBatchArrivalMs = 0;
   kinCurrentRunSamples = [];
-  lastProcessedKinBatchId = null;
+  lastProcessedKinBatchId = latestReceivedKinBatchId;
   lastProcessedDeviceMillis = null;
 
   // Signal ESP32 that Motion Lab recording is active (enables on-demand MicroSD backup only during lab runs)
@@ -3477,7 +3539,7 @@ function startKinematicsRecording() {
   const livePeak = document.getElementById('kinLivePeakMetric');
 
   if (btnRecord) {
-    btnRecord.classList.remove('idle', 'disabled-standby');
+    btnRecord.classList.remove('idle', 'disabled-standby', 'finishing');
     btnRecord.classList.add('recording');
   }
   if (btnText) btnText.textContent = `Stop & Save Run`;
@@ -3486,10 +3548,7 @@ function startKinematicsRecording() {
   if (liveSamples) liveSamples.textContent = '0';
   if (livePeak) livePeak.textContent = 'Peak: --';
 
-  // Capture initial baseline sample
-  recordKinematicsSample(latestTelemSnapshot, kinRecordStartTime);
-
-  // Elapsed time display timer (no artificial sample duplication!)
+  // Elapsed time display timer + 3-second cycle stop alignment monitor
   clearInterval(kinRecordTimerInterval);
   clearInterval(kinSamplingInterval);
   kinRecordTimerInterval = setInterval(() => {
@@ -3502,26 +3561,84 @@ function startKinematicsRecording() {
     if (liveTimer) {
       liveTimer.textContent = `${mins}:${secs}.${tenths}`;
     }
+    if (isKinStopPending) {
+      updateKinPendingStopButtonUI(elapsedMs);
+      maybeFinalizePendingKinStop();
+    }
   }, 100);
 }
 
-function stopKinematicsRecording() {
+function stopKinematicsRecording(forceImmediate = false) {
+  if (!isKinRecording) return;
+
+  // Immediate finalize when device drops into STANDBY (no further batches can arrive)
+  if (forceImmediate) {
+    finalizeKinematicsRecording();
+    return;
+  }
+
+  // Already finishing the current 3-second cycle: ignore duplicate clicks
+  if (isKinStopPending) return;
+
+  const now = Date.now();
+  const elapsedMs = Math.max(0, now - kinRecordStartTime);
+
+  // Never stop earlier than the next multiple of 3 seconds (3s, 6s, 9s, 12s, ...)
+  // so the last 0.01s–2.99s window sitting in ESP32 RAM is never discarded.
+  const nextMultipleMs = Math.max(
+    KIN_BATCH_CYCLE_MS,
+    Math.ceil(Math.max(1, elapsedMs) / KIN_BATCH_CYCLE_MS) * KIN_BATCH_CYCLE_MS
+  );
+
+  isKinStopPending = true;
+  kinStopRequestedAtMs = now;
+  kinStopTargetElapsedMs = nextMultipleMs;
+
+  // If we are already right on the 3s multiple AND a fresh batch landed within the last 350ms,
+  // we already have the tail data; otherwise wait for the incoming 3s batch to arrive.
+  const nearTargetBoundary = (nextMultipleMs - elapsedMs) <= 350;
+  const freshBatchJustLanded = kinLastBatchArrivalMs > kinRecordStartTime && (now - kinLastBatchArrivalMs) <= 350;
+  kinStopTailBatchReceived = Boolean(nearTargetBoundary && freshBatchJustLanded);
+
+  // Safety deadline ensures recording never hangs if Wi-Fi drops while waiting for the last batch
+  kinStopHardDeadlineMs = Math.max(
+    kinRecordStartTime + kinStopTargetElapsedMs + KIN_STOP_TAIL_GRACE_MS,
+    now + 4200
+  );
+
+  const btnRecord = document.getElementById('btnToggleKinRecord');
+  if (btnRecord) {
+    btnRecord.classList.remove('recording', 'idle');
+    btnRecord.classList.add('finishing');
+  }
+  updateKinPendingStopButtonUI(elapsedMs);
+  maybeFinalizePendingKinStop();
+}
+
+function finalizeKinematicsRecording() {
   if (!isKinRecording) return;
   isKinRecording = false;
+  isKinStopPending = false;
+  kinStopRequestedAtMs = 0;
+  kinStopTargetElapsedMs = 0;
+  kinStopTailBatchReceived = false;
+  kinStopHardDeadlineMs = 0;
 
-  // Signal ESP32 to stop on-demand MicroSD logging immediately
+  // Signal ESP32 to stop on-demand MicroSD logging only AFTER the final 3s batch has been captured
   db.ref('tracker/labRecording').set(false).catch(() => {});
 
   clearInterval(kinRecordTimerInterval);
   clearInterval(kinSamplingInterval);
 
-  const cfg = KINEMATIC_MANEUVERS[currentManeuverKey];
+  const runManeuverKey = kinRecordingManeuverKey || currentManeuverKey;
+  const cfg = KINEMATIC_MANEUVERS[runManeuverKey] || KINEMATIC_MANEUVERS[currentManeuverKey];
+  const displayCfg = KINEMATIC_MANEUVERS[currentManeuverKey] || cfg;
   const btnRecord = document.getElementById('btnToggleKinRecord');
   const btnText = document.getElementById('kinRecordBtnText');
   const liveStats = document.getElementById('kinLiveRecordStats');
 
   if (btnRecord) {
-    btnRecord.classList.remove('recording');
+    btnRecord.classList.remove('recording', 'finishing');
     if (!isSharingActive) {
       btnRecord.classList.add('disabled-standby');
     } else {
@@ -3529,12 +3646,12 @@ function stopKinematicsRecording() {
     }
   }
   if (btnText) {
-    btnText.textContent = isSharingActive ? `Start Recording ${cfg.name}` : `Standby - Start Sharing First`;
+    btnText.textContent = isSharingActive ? `Start Recording ${displayCfg.name}` : `Standby - Start Sharing First`;
   }
   if (liveStats) liveStats.classList.add('hidden');
 
-  // If fewer than 2 samples, capture final snapshot
-  if (kinCurrentRunSamples.length < 2) {
+  // Fallback if no hardware batch arrived at all (e.g., offline mid-run)
+  if (kinCurrentRunSamples.length === 0) {
     recordKinematicsSample(latestTelemSnapshot);
   }
 
@@ -3565,7 +3682,7 @@ function stopKinematicsRecording() {
   const runId = 'kin_run_' + Date.now();
   const newRun = {
     id: runId,
-    maneuver: currentManeuverKey,
+    maneuver: runManeuverKey,
     maneuverTitle: cfg.name,
     startTime: kinRecordStartTime,
     endTime: Date.now(),
