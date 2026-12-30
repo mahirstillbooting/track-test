@@ -3180,6 +3180,8 @@ let kinRecordTimerInterval = null;
 let kinSamplingInterval = null;
 let kinCurrentRunSamples = [];
 let kinRunsHistory = [];
+const DEFAULT_KIN_RUN_COUNTERS = { forward: 16, backward: 7 };
+let kinRunCounters = { ...DEFAULT_KIN_RUN_COUNTERS };
 let kinRunsFilter = 'current'; // 'current' or 'all'
 let kinRunsSortOrder = 'latest'; // 'latest' or 'oldest'
 let kinCurrentPage = 1;
@@ -3198,11 +3200,54 @@ let latestTelemSnapshot = {
   timestamp: Date.now()
 };
 
+function mergeKinRunCounters(incoming) {
+  const merged = { ...DEFAULT_KIN_RUN_COUNTERS, ...kinRunCounters };
+  if (incoming && typeof incoming === 'object') {
+    Object.keys(incoming).forEach(k => {
+      const v = parseInt(incoming[k], 10);
+      if (!isNaN(v) && v > (merged[k] || 0)) {
+        merged[k] = v;
+      }
+    });
+  }
+  kinRunCounters = merged;
+}
+
+function saveKinRunCountersToStorage() {
+  try {
+    localStorage.setItem('chalok_kin_counters', JSON.stringify(kinRunCounters));
+  } catch (e) {}
+}
+
+function allocateNextKinematicRunNumber(maneuverKey) {
+  const sameRuns = kinRunsHistory.filter(r => r && r.maneuver === maneuverKey);
+  let maxFromHistory = sameRuns.length;
+  sameRuns.forEach(r => {
+    if (typeof r.runNumber === 'number' && r.runNumber > maxFromHistory) {
+      maxFromHistory = r.runNumber;
+    }
+  });
+  const baseMax = Math.max(
+    DEFAULT_KIN_RUN_COUNTERS[maneuverKey] || 0,
+    kinRunCounters[maneuverKey] || 0,
+    maxFromHistory
+  );
+  const nextNum = baseMax + 1;
+  kinRunCounters[maneuverKey] = nextNum;
+  saveKinRunCountersToStorage();
+  db.ref('kinematics_meta/counters/' + maneuverKey).set(nextNum).catch(() => {});
+  return nextNum;
+}
+
 function loadKinematicsRunsFromStorage() {
   try {
     const raw = localStorage.getItem('chalok_kinematics_runs');
     if (raw) {
       kinRunsHistory = JSON.parse(raw) || [];
+    }
+    const rawCounters = localStorage.getItem('chalok_kin_counters');
+    if (rawCounters) {
+      mergeKinRunCounters(JSON.parse(rawCounters));
     }
   } catch (e) {
     console.warn("Could not load stored kinematics runs:", e);
@@ -3218,9 +3263,22 @@ function saveKinematicsRunsToStorage() {
   }
 }
 
-// Bi-directional Cloud Sync: Ensures test runs are stored on Firebase Cloud (never device-only) so any user/device sees all runs
+// Bi-directional Cloud Sync: Ensures test runs & permanent run counters are stored on Firebase Cloud
 let hasMigratedLocalKinRuns = false;
 function syncKinematicsWithFirebase() {
+  db.ref('kinematics_meta/counters').on('value', (snap) => {
+    const cloudCounters = snap.val();
+    mergeKinRunCounters(cloudCounters);
+    saveKinRunCountersToStorage();
+    // Seed cloud counter baseline if any maneuver counter is lower than our known baseline
+    Object.keys(kinRunCounters).forEach(k => {
+      const cloudVal = cloudCounters && typeof cloudCounters[k] === 'number' ? cloudCounters[k] : 0;
+      if (kinRunCounters[k] > cloudVal) {
+        db.ref('kinematics_meta/counters/' + k).set(kinRunCounters[k]).catch(() => {});
+      }
+    });
+  });
+
   db.ref('kinematics_runs').on('value', (snap) => {
     const cloudData = snap.val();
     const runMap = new Map();
@@ -3680,8 +3738,10 @@ function finalizeKinematicsRecording() {
   });
 
   const runId = 'kin_run_' + Date.now();
+  const nextRunNumber = allocateNextKinematicRunNumber(runManeuverKey);
   const newRun = {
     id: runId,
+    runNumber: nextRunNumber,
     maneuver: runManeuverKey,
     maneuverTitle: cfg.name,
     startTime: kinRecordStartTime,
@@ -3955,6 +4015,9 @@ function deleteKinematicsRun(runId) {
 
 function getKinematicRunNumber(run) {
   if (!run) return 1;
+  if (typeof run.runNumber === 'number' && run.runNumber > 0) {
+    return run.runNumber;
+  }
   const sameManeuver = kinRunsHistory
     .filter(r => r && r.maneuver === run.maneuver)
     .sort((a, b) => (a.startTime || 0) - (b.startTime || 0));
