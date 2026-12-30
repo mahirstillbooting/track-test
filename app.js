@@ -4027,13 +4027,17 @@ function getKinematicRunNumber(run) {
 
 function formatFilenameDateTime(tsMs) {
   const d = new Date(tsMs || Date.now());
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const dd = String(d.getDate()).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
+  const mon = months[d.getMonth()];
+  const yyyy = d.getFullYear();
+  const h24 = d.getHours();
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = String(h24 % 12 || 12).padStart(2, '0');
   const mi = String(d.getMinutes()).padStart(2, '0');
   const ss = String(d.getSeconds()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}_${hh}-${mi}-${ss}`;
+  const ms = String(d.getMilliseconds()).padStart(3, '0');
+  return `${dd}-${mon}-${yyyy}_${h12}h-${mi}m-${ss}s-${ms}ms_${ampm}`;
 }
 
 function exportSingleRunCSV(runId) {
