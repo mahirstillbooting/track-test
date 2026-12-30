@@ -34,12 +34,16 @@ let modalEndMarker = null;
 let currentMode = 'rider'; // 'rider' | 'passenger' | 'admin'
 let isSharingActive = false;
 let firebaseActiveFlag = false;
+let livePacketBypassActive = false;
 let serverTimeOffsetMs = 0;
+let hasServerTimeOffset = false;
 let lastFreshTelemetryWallMs = 0;
 let activeGraceUntilMs = 0;
+let explicitStopLockUntilMs = 0;
+let latestTrackerSnapshot = null;
 let hasHandledInitialPacket = false;
 let lastSeenPacketSig = null;
-const TRACKER_HEARTBEAT_TIMEOUT_MS = 12000; // 12s (4 missed 3s cycles) -> auto STANDBY if device powers off
+const TRACKER_HEARTBEAT_TIMEOUT_MS = 20000; // 20s tolerance for 4G/TLS retries & browser throttling -> auto STANDBY if device powers off
 try {
   lastSeenPacketSig = localStorage.getItem('chalok_last_seen_sig') || null;
 } catch (e) {}
@@ -601,11 +605,31 @@ function updateLastRecordedDisplay() {
   }
 }
 
+function isPacketServerTimeFresh(data, nowWall) {
+  if (!data) return false;
+  const estServerNow = nowWall + serverTimeOffsetMs;
+  if (typeof data.serverTime === 'number' && data.serverTime > 1577836800000) {
+    const ageMs = estServerNow - data.serverTime;
+    return ageMs >= -15000 && ageMs <= TRACKER_HEARTBEAT_TIMEOUT_MS;
+  }
+  if (typeof data.timestamp === 'number' && data.timestamp > 1577836800000) {
+    const ageMs = estServerNow - data.timestamp;
+    return ageMs >= -15000 && ageMs <= Math.max(TRACKER_HEARTBEAT_TIMEOUT_MS, 25000);
+  }
+  return false;
+}
+
 function applyEffectiveSharingState() {
   const now = Date.now();
   const heartbeatFresh = (lastFreshTelemetryWallMs > 0) && ((now - lastFreshTelemetryWallMs) <= TRACKER_HEARTBEAT_TIMEOUT_MS);
+  if (!heartbeatFresh) {
+    livePacketBypassActive = false;
+  }
   const inStartGrace = (now <= activeGraceUntilMs);
-  const effectiveActive = Boolean(firebaseActiveFlag && (heartbeatFresh || inStartGrace));
+  const effectiveActive = Boolean(
+    (firebaseActiveFlag && (heartbeatFresh || inStartGrace)) ||
+    (livePacketBypassActive && heartbeatFresh && now > explicitStopLockUntilMs)
+  );
 
   const stateChanged = (effectiveActive !== isSharingActive);
   const rideJustEnded = (isSharingActive === true && !effectiveActive);
@@ -641,6 +665,14 @@ setInterval(() => {
   updateLastRecordedDisplay();
 }, 1000);
 
+// Prevent false STANDBY when mobile browser or background tab resumes after timer throttling
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && (firebaseActiveFlag || isSharingActive)) {
+    activeGraceUntilMs = Math.max(activeGraceUntilMs, Date.now() + 7000);
+    applyEffectiveSharingState();
+  }
+});
+
 // =============================================================================
 // FIREBASE REALTIME LISTENERS
 // =============================================================================
@@ -648,6 +680,28 @@ function setupFirebaseListeners() {
   // 0. Firebase Server Clock Offset (keeps liveness checks accurate even if phone clock drifts)
   db.ref('.info/serverTimeOffset').on('value', (snap) => {
     serverTimeOffsetMs = Number(snap.val()) || 0;
+    hasServerTimeOffset = true;
+
+    // Immediately re-evaluate any initial packet that arrived before the clock offset synced
+    if (latestTrackerSnapshot) {
+      const nowWall = Date.now();
+      const { data } = latestTrackerSnapshot;
+      if (isPacketServerTimeFresh(data, nowWall)) {
+        lastFreshTelemetryWallMs = nowWall;
+        activeGraceUntilMs = 0;
+        if (nowWall > explicitStopLockUntilMs && firebaseActiveFlag) {
+          livePacketBypassActive = true;
+        }
+      } else if (!lastFreshTelemetryWallMs && firebaseActiveFlag) {
+        if (typeof data.serverTime === 'number' && data.serverTime > 1577836800000) {
+          lastActiveWallTime = data.serverTime - serverTimeOffsetMs;
+          lastActiveDeviceTs = data.timestamp || data.serverTime;
+        }
+        activeGraceUntilMs = 0;
+      }
+      applyEffectiveSharingState();
+      updateLastRecordedDisplay();
+    }
   });
 
   // A. Connection Status
@@ -657,27 +711,46 @@ function setupFirebaseListeners() {
     if (snap.val() === true) {
       badge.className = 'status-pill connected';
       label.textContent = 'Live Connected';
+      // Grant brief reconnect grace if device was active so network resume doesn't falsely flip to STANDBY
+      if (firebaseActiveFlag || isSharingActive) {
+        activeGraceUntilMs = Math.max(activeGraceUntilMs, Date.now() + 7000);
+        applyEffectiveSharingState();
+      }
     } else {
       badge.className = 'status-pill disconnected';
       label.textContent = 'Offline';
     }
   });
 
-  // B. Tracker Sharing Status (tracker/active) — gated by 12s live heartbeat watchdog
+  // B. Tracker Sharing Status (tracker/active) — gated by 20s live heartbeat watchdog
   let prevFirebaseActiveFlag = null;
   db.ref('tracker/active').on('value', (snap) => {
     const newFlag = (snap.val() === true);
     const turnedOnLive = (prevFirebaseActiveFlag === false && newFlag === true);
+    const initialActiveLoad = (prevFirebaseActiveFlag === null && newFlag === true);
     prevFirebaseActiveFlag = newFlag;
     firebaseActiveFlag = newFlag;
 
     if (turnedOnLive) {
-      // Driver just pressed Button 1: grant 10s grace while the first 3s telemetry packet arrives
-      activeGraceUntilMs = Date.now() + 10000;
+      // Driver just pressed Button 1: clear stop lock and grant 12s grace for first 3s batch (incl. 4G TLS handshake)
+      explicitStopLockUntilMs = 0;
+      activeGraceUntilMs = Date.now() + 12000;
+    } else if (initialActiveLoad) {
+      explicitStopLockUntilMs = 0;
+      const nowWall = Date.now();
+      if (latestTrackerSnapshot && hasServerTimeOffset && isPacketServerTimeFresh(latestTrackerSnapshot.data, nowWall)) {
+        lastFreshTelemetryWallMs = nowWall;
+        activeGraceUntilMs = 0;
+      } else if (!hasServerTimeOffset || !hasHandledInitialPacket) {
+        // Brief 5s window while initial snapshot & serverTimeOffset finish syncing
+        activeGraceUntilMs = Math.max(activeGraceUntilMs, nowWall + 5000);
+      }
     } else if (!newFlag) {
-      // Explicit stop via Button 2 -> immediate STANDBY
+      // Explicit stop via Button 2 -> immediate STANDBY (lock out any 1 racing in-flight packet for 4.5s)
+      livePacketBypassActive = false;
       activeGraceUntilMs = 0;
       lastFreshTelemetryWallMs = 0;
+      explicitStopLockUntilMs = Date.now() + 4500;
     }
 
     applyEffectiveSharingState();
@@ -694,22 +767,26 @@ function setupFirebaseListeners() {
     if (!data) return;
 
     const nowWall = Date.now();
-    const estServerNow = nowWall + serverTimeOffsetMs;
     const pktSig = `${data.serverTime || ''}_${data.deviceMillis || ''}_${data.batchId || ''}_${data.timestamp || ''}`;
-    let packetIsFresh = false;
+    latestTrackerSnapshot = { data, arrivalWallMs: nowWall, pktSig };
 
-    if (typeof data.serverTime === 'number' && data.serverTime > 1577836800000) {
-      // Exact Firebase server timestamp: instant stale detection even on fresh page load
-      packetIsFresh = (estServerNow - data.serverTime) <= TRACKER_HEARTBEAT_TIMEOUT_MS;
-    } else if (typeof data.timestamp === 'number' && data.timestamp > 1577836800000) {
-      // Outdoor GPS UTC epoch timestamp
-      packetIsFresh = Math.abs(estServerNow - data.timestamp) <= 15000;
-    } else if (hasHandledInitialPacket && pktSig !== lastSeenPacketSig) {
-      // Live update arrived while page is already open (new deviceMillis / batchId)
-      packetIsFresh = true;
-    } else if (!hasHandledInitialPacket && firebaseActiveFlag && pktSig !== lastSeenPacketSig) {
-      // First load with legacy indoor millis(): wait up to 7s for a second live packet before declaring STANDBY
-      activeGraceUntilMs = Math.max(activeGraceUntilMs, nowWall + 7000);
+    // 1. Live changing packet while page is open is direct proof ESP32 is transmitting right now (immune to clock skew)
+    const isLivePacketChange = hasHandledInitialPacket && (pktSig !== lastSeenPacketSig);
+    const unlockedLiveChange = isLivePacketChange && (nowWall > explicitStopLockUntilMs);
+
+    // 2. Server-timestamp freshness check (resolves active vs. powered-off instantly even on first page load)
+    const serverTimeFresh = hasServerTimeOffset ? isPacketServerTimeFresh(data, nowWall) : false;
+
+    let packetIsFresh = unlockedLiveChange || serverTimeFresh;
+
+    if (!packetIsFresh && !hasHandledInitialPacket) {
+      if (!hasServerTimeOffset && firebaseActiveFlag) {
+        // Wait briefly for .info/serverTimeOffset to arrive and evaluate exact age
+        activeGraceUntilMs = Math.max(activeGraceUntilMs, nowWall + 5000);
+      } else if (!(typeof data.serverTime === 'number' && data.serverTime > 1577836800000) && firebaseActiveFlag && pktSig !== lastSeenPacketSig) {
+        // Legacy firmware without serverTime: wait up to 8s for a second live packet before declaring STANDBY
+        activeGraceUntilMs = Math.max(activeGraceUntilMs, nowWall + 8000);
+      }
     }
 
     hasHandledInitialPacket = true;
@@ -723,7 +800,11 @@ function setupFirebaseListeners() {
     if (packetIsFresh) {
       lastFreshTelemetryWallMs = nowWall;
       activeGraceUntilMs = 0;
-    } else if (typeof data.serverTime === 'number' && data.serverTime > 1577836800000) {
+      if (unlockedLiveChange) {
+        // ESP32 only sends /tracker/current when sharingActive == true; keep UI live even if /tracker/active lagged
+        livePacketBypassActive = true;
+      }
+    } else if (hasServerTimeOffset && typeof data.serverTime === 'number' && data.serverTime > 1577836800000) {
       // Preserve true historical Last Active time from Firebase server timestamp when powered off
       lastActiveWallTime = data.serverTime - serverTimeOffsetMs;
       lastActiveDeviceTs = data.timestamp || data.serverTime;
