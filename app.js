@@ -3788,6 +3788,7 @@ function renderKinematicsRuns() {
 
   // Render individual run cards with dedicated "Open Record Table" modal triggers
   container.innerHTML = pagedRuns.map(run => {
+    const runNum = getKinematicRunNumber(run);
     const d = new Date(run.startTime);
     const dateFormatted = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
     const timeFormatted = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -3797,7 +3798,7 @@ function renderKinematicsRuns() {
         <!-- Run Card Header -->
         <div class="kin-run-header">
           <div class="kin-run-meta">
-            <span class="pill-calc">${escapeHtml(run.maneuverTitle || run.maneuver)}</span>
+            <span class="pill-calc">${escapeHtml(run.maneuverTitle || run.maneuver)} #${runNum}</span>
             <span class="kin-run-time">${dateFormatted} • ${timeFormatted}</span>
             <span class="kin-run-duration">Duration: ${run.durationSec}s</span>
             <span class="kin-run-samples-count">${run.samples.length} samples</span>
@@ -3882,12 +3883,13 @@ function openKinRunModal(runId) {
   const tbody = document.getElementById('kinModalTableBody');
   const noteEl = document.getElementById('kinModalSampleCountNote');
 
+  const runNum = getKinematicRunNumber(run);
   const d = new Date(run.startTime);
   const dateFormatted = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   const timeFormatted = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-  if (subEl) subEl.textContent = `${escapeHtml(run.maneuverTitle || run.maneuver).toUpperCase()} • ${dateFormatted} at ${timeFormatted}`;
-  if (titleEl) titleEl.textContent = `${run.maneuverTitle || run.maneuver} Telemetry Run (${run.durationSec}s)`;
+  if (subEl) subEl.textContent = `${escapeHtml(run.maneuverTitle || run.maneuver).toUpperCase()} RUN #${runNum} • ${dateFormatted} at ${timeFormatted}`;
+  if (titleEl) titleEl.textContent = `${run.maneuverTitle || run.maneuver} Run #${runNum} (${run.durationSec}s)`;
   if (noteEl) noteEl.textContent = `Total samples: ${run.samples.length} rows | Duration: ${run.durationSec}s`;
 
   if (statBar) {
@@ -3951,6 +3953,26 @@ function deleteKinematicsRun(runId) {
   renderKinematicsRuns();
 }
 
+function getKinematicRunNumber(run) {
+  if (!run) return 1;
+  const sameManeuver = kinRunsHistory
+    .filter(r => r && r.maneuver === run.maneuver)
+    .sort((a, b) => (a.startTime || 0) - (b.startTime || 0));
+  const idx = sameManeuver.findIndex(r => r.id === run.id);
+  return idx >= 0 ? idx + 1 : 1;
+}
+
+function formatFilenameDateTime(tsMs) {
+  const d = new Date(tsMs || Date.now());
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}_${hh}-${mi}-${ss}`;
+}
+
 function exportSingleRunCSV(runId) {
   const run = kinRunsHistory.find(r => r.id === runId);
   if (!run || !run.samples || run.samples.length === 0) {
@@ -3977,11 +3999,13 @@ function exportSingleRunCSV(runId) {
     ].join(','));
   });
 
+  const runNum = getKinematicRunNumber(run);
+  const dtStr = formatFilenameDateTime(run.startTime);
   const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `chalok_${run.maneuver}_${run.id}.csv`;
+  a.download = `${run.maneuver}_run_#${runNum}_${dtStr}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -4019,11 +4043,12 @@ function exportAllKinematicsCSV() {
     });
   });
 
+  const dtStr = formatFilenameDateTime(Date.now());
   const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `chalok_kinematics_dataset_${Date.now()}.csv`;
+  a.download = `chalok_all_runs_${kinRunsHistory.length}_${dtStr}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
