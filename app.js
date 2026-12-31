@@ -23,6 +23,12 @@ const db = firebase.database();
 // =============================================================================
 let map = null;
 let modalMap = null;
+let modalBaseLayers = null;
+let activeMapThemeName = 'Detailed Streets';
+try {
+  const savedTheme = localStorage.getItem('chalok_map_theme');
+  if (savedTheme) activeMapThemeName = savedTheme;
+} catch (e) {}
 let trackerMarker = null;
 let accuracyBubble = null;
 let activeRecordingPolyline = null;
@@ -184,7 +190,7 @@ function initMainMap() {
   // Position zoom controls nicely
   L.control.zoom({ position: 'bottomleft' }).addTo(map);
 
-  // High-Detail Base Layers (Google Detailed Streets, OSM HOT, Hybrid)
+  // High-Detail Base Layers (Existing 3 Themes + Custom Obsidian Dark Theme)
   const detailedStreets = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
     maxZoom: 20,
     subdomains: '0123',
@@ -202,14 +208,36 @@ function initMainMap() {
     attribution: '&copy; Google Satellite'
   });
 
-  detailedStreets.addTo(map);
+  const obsidianDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    maxZoom: 20,
+    subdomains: 'abcd',
+    className: 'chalok-obsidian-tiles',
+    attribution: '&copy; OpenStreetMap &copy; CARTO'
+  });
 
   const baseMaps = {
     "Detailed Streets": detailedStreets,
     "OSM Humanitarian": osmHumanitarian,
-    "Satellite Hybrid": satelliteHybrid
+    "Satellite Hybrid": satelliteHybrid,
+    "Obsidian Dark": obsidianDark
   };
+
+  const initialLayer = baseMaps[activeMapThemeName] || detailedStreets;
+  activeMapThemeName = baseMaps[activeMapThemeName] ? activeMapThemeName : "Detailed Streets";
+  initialLayer.addTo(map);
+  const mapEl = document.getElementById('map');
+  if (mapEl) mapEl.classList.toggle('theme-obsidian-dark', activeMapThemeName === 'Obsidian Dark');
+
   L.control.layers(baseMaps, null, { position: 'topright' }).addTo(map);
+
+  map.on('baselayerchange', (e) => {
+    activeMapThemeName = e.name;
+    if (mapEl) mapEl.classList.toggle('theme-obsidian-dark', e.name === 'Obsidian Dark');
+    try {
+      localStorage.setItem('chalok_map_theme', e.name);
+    } catch (err) {}
+    syncModalMapTheme(e.name);
+  });
 
   // Custom DivIcon for Vehicle Marker using Lucide Map-Pin SVG
   const trackerIcon = L.divIcon({
@@ -285,6 +313,21 @@ function ensureMapRender() {
   }
 }
 
+function syncModalMapTheme(themeName) {
+  if (!modalMap || !modalBaseLayers) return;
+  const targetLayer = modalBaseLayers[themeName] || modalBaseLayers["Detailed Streets"];
+  Object.values(modalBaseLayers).forEach((layer) => {
+    if (modalMap.hasLayer(layer) && layer !== targetLayer) {
+      modalMap.removeLayer(layer);
+    }
+  });
+  if (!modalMap.hasLayer(targetLayer)) {
+    targetLayer.addTo(modalMap);
+  }
+  const modalEl = document.getElementById('modalMap');
+  if (modalEl) modalEl.classList.toggle('theme-obsidian-dark', themeName === 'Obsidian Dark');
+}
+
 // Modal Map Initialization (Created lazily)
 function getModalMap() {
   if (!modalMap) {
@@ -293,10 +336,36 @@ function getModalMap() {
       attributionControl: false
     }).setView([23.7186, 90.3837], 15);
 
-    L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
-      maxZoom: 20,
-      subdomains: '0123'
-    }).addTo(modalMap);
+    modalBaseLayers = {
+      "Detailed Streets": L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
+        maxZoom: 20,
+        subdomains: '0123'
+      }),
+      "OSM Humanitarian": L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {
+        maxZoom: 19
+      }),
+      "Satellite Hybrid": L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+        maxZoom: 20,
+        subdomains: '0123'
+      }),
+      "Obsidian Dark": L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 20,
+        subdomains: 'abcd',
+        className: 'chalok-obsidian-tiles'
+      })
+    };
+
+    const initialModalLayer = modalBaseLayers[activeMapThemeName] || modalBaseLayers["Detailed Streets"];
+    initialModalLayer.addTo(modalMap);
+    const modalEl = document.getElementById('modalMap');
+    if (modalEl) modalEl.classList.toggle('theme-obsidian-dark', activeMapThemeName === 'Obsidian Dark');
+
+    L.control.layers(modalBaseLayers, null, { position: 'topright' }).addTo(modalMap);
+    modalMap.on('baselayerchange', (e) => {
+      if (modalEl) modalEl.classList.toggle('theme-obsidian-dark', e.name === 'Obsidian Dark');
+    });
+  } else {
+    syncModalMapTheme(activeMapThemeName);
   }
   return modalMap;
 }
