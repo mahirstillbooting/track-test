@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   
   <!-- Custom Modern Charcoal, Obsidian & Material Dark Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=2.6" />
+  <link rel="stylesheet" href="style.css?v=2.7" />
 </head>
 <body class="gm-theme">
   <div class="app-layout">
@@ -1157,6 +1157,20 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
   
   <!-- Application Script -->
-  <script src="app.js?v=3.1"></script>
+  <!-- Inline SVG Color Matrix for Custom Obsidian Dark Map Theme (Zero API key, isolated to Obsidian Dark tiles) -->
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;">
+    <defs>
+      <filter id="chalok-obsidian-filter" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="
+           0.50 -0.52 -0.75  0  0.92
+           0.50 -0.52 -0.75  0  0.92
+           0.50 -0.52 -0.75  0  0.92
+           0     0     0     1  0
+        " />
+      </filter>
+    </defs>
+  </svg>
+
+  <script src="app.js?v=3.2"></script>
 </body>
 </html>

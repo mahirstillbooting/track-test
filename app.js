@@ -208,11 +208,11 @@ function initMainMap() {
     attribution: '&copy; Google Satellite'
   });
 
-  const obsidianDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  const obsidianDark = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
     maxZoom: 20,
-    subdomains: 'abcd',
+    subdomains: '0123',
     className: 'chalok-obsidian-tiles',
-    attribution: '&copy; OpenStreetMap &copy; CARTO'
+    attribution: '&copy; Google Maps (Obsidian Dark)'
   });
 
   const baseMaps = {
@@ -348,9 +348,9 @@ function getModalMap() {
         maxZoom: 20,
         subdomains: '0123'
       }),
-      "Obsidian Dark": L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      "Obsidian Dark": L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
         maxZoom: 20,
-        subdomains: 'abcd',
+        subdomains: '0123',
         className: 'chalok-obsidian-tiles'
       })
     };

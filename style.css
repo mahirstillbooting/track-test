@@ -2806,7 +2806,8 @@ html, body {
 }
 
 .chalok-obsidian-tiles {
-  filter: grayscale(100%) brightness(1.12) contrast(1.06);
+  filter: url(#chalok-obsidian-filter);
+  -webkit-filter: url(#chalok-obsidian-filter);
 }
 
 /* Animations */
