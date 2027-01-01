@@ -256,7 +256,7 @@ function initMainMap() {
     popupAnchor: [0, -36]
   });
 
-  // Initial minimal accuracy bubble for approximate standby/A-GPS vicinity
+  // Initial minimal accuracy bubble for unlocked GPS / A-GPS state (non-interactive so taps never show a focus square)
   accuracyBubble = L.circle([defaultLat, defaultLng], {
     radius: 180,
     color: '#00e5ff',
@@ -265,13 +265,9 @@ function initMainMap() {
     fillColor: '#00e5ff',
     fillOpacity: 0.08,
     dashArray: '5, 8',
+    interactive: false,
     className: 'chalok-accuracy-bubble'
   }).addTo(map);
-  accuracyBubble.bindTooltip("Device approximate vicinity (~180m area)", {
-    direction: 'top',
-    offset: [0, -10],
-    className: 'bubble-clean-tooltip'
-  });
 
   trackerMarker = L.marker([defaultLat, defaultLng], { icon: trackerIcon }).addTo(map);
   trackerMarker.bindPopup('<b>CHALOK Vehicle</b><br>Standby position');
@@ -634,24 +630,19 @@ function updateAccuracyBubble(lat, lng, sats, isAssisted) {
       accuracyBubble = null;
     }
   } else {
-    // GPS NOT locked (Modem/Wi-Fi A-GPS seed or searching): show minimal clean vicinity bubble
+    // GPS NOT locked (Modem/Wi-Fi A-GPS seed or searching): show minimal non-interactive indicator bubble
     if (!accuracyBubble && map) {
       accuracyBubble = L.circle([lat, lng], {
-        radius: 180, // Approximate radius (~180 meters)
+        radius: 180,
         color: '#00e5ff',
         weight: 1.5,
         opacity: 0.65,
         fillColor: '#00e5ff',
         fillOpacity: 0.08,
         dashArray: '5, 8',
+        interactive: false,
         className: 'chalok-accuracy-bubble'
       }).addTo(map);
-
-      accuracyBubble.bindTooltip("Device approximate vicinity (~180m area)", {
-        direction: 'top',
-        offset: [0, -10],
-        className: 'bubble-clean-tooltip'
-      });
     } else if (accuracyBubble) {
       accuracyBubble.setLatLng([lat, lng]);
     }

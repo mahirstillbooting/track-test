@@ -3879,8 +3879,18 @@ html, body {
    ============================================================================= */
 .chalok-accuracy-bubble {
   stroke-dashoffset: 0;
+  pointer-events: none !important;
+  outline: none !important;
   animation: bubbleBreathe 3.5s infinite ease-in-out, bubbleDashRotate 24s infinite linear;
   transition: all 0.4s ease-out;
+}
+
+/* Remove browser focus bounding box when clicking Leaflet markers or vector layers */
+.leaflet-interactive:focus,
+path.leaflet-interactive:focus,
+.leaflet-marker-icon:focus,
+.custom-tracker-pin-marker:focus {
+  outline: none !important;
 }
 
 @keyframes bubbleBreathe {
