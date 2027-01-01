@@ -312,6 +312,41 @@ function ensureMapRender() {
     }
   }
 }
+window.ensureMapRender = ensureMapRender;
+
+// Presentation-only helpers delegating to ui-motion.js (graceful fallback if unavailable)
+function isMobileUI() {
+  return window.innerWidth <= 767;
+}
+
+function uiNotify(msg, variant = '') {
+  if (window.ChalokUI && typeof window.ChalokUI.notify === 'function') {
+    window.ChalokUI.notify(msg, variant);
+  }
+}
+
+function uiConfirm(opts) {
+  if (window.ChalokUI && typeof window.ChalokUI.confirm === 'function') {
+    return window.ChalokUI.confirm(opts);
+  }
+  return Promise.resolve(false);
+}
+
+function uiPrompt(opts) {
+  if (window.ChalokUI && typeof window.ChalokUI.prompt === 'function') {
+    return window.ChalokUI.prompt(opts);
+  }
+  return Promise.resolve(null);
+}
+
+function uiSetCounter(el, text) {
+  if (!el) return;
+  if (window.ChalokUI && typeof window.ChalokUI.updateCounterText === 'function') {
+    window.ChalokUI.updateCounterText(el, text);
+  } else {
+    el.textContent = text;
+  }
+}
 
 function syncModalMapTheme(themeName) {
   if (!modalMap || !modalBaseLayers) return;
@@ -629,26 +664,38 @@ function updateAccuracyBubble(lat, lng, sats, isAssisted) {
 function updateLastRecordedDisplay() {
   const pillText = document.getElementById('lastRecordedText');
   const telemText = document.getElementById('telemLastRec');
+  const statusDetail = document.getElementById('mapStatusDetail');
 
   if (!lastActiveWallTime) {
-    if (pillText) pillText.textContent = isSharingActive ? 'Streaming live...' : 'Waiting for device...';
-    if (telemText) telemText.textContent = isSharingActive ? 'Streaming live...' : 'Waiting for device...';
+    const fallbackFull = isSharingActive ? 'Streaming live...' : 'Waiting for device...';
+    if (pillText) pillText.textContent = isMobileUI() ? (isSharingActive ? 'now' : 'waiting') : fallbackFull;
+    if (telemText) telemText.textContent = fallbackFull;
+    if (statusDetail) statusDetail.textContent = fallbackFull;
     return;
   }
 
-  const elapsedSec = Math.floor((Date.now() - lastActiveWallTime) / 1000);
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - lastActiveWallTime) / 1000));
   let relativeAgeStr = '';
+  let compactAgeStr = '';
 
   if (elapsedSec < 5) {
     relativeAgeStr = 'Just now';
+    compactAgeStr = 'now';
   } else if (elapsedSec < 60) {
     relativeAgeStr = `${elapsedSec}s ago`;
+    compactAgeStr = `${elapsedSec}s ago`;
   } else if (elapsedSec < 3600) {
     const m = Math.floor(elapsedSec / 60);
     relativeAgeStr = `${m}m ago`;
-  } else {
+    compactAgeStr = `${m}m ago`;
+  } else if (elapsedSec < 86400) {
     const h = Math.floor(elapsedSec / 3600);
     relativeAgeStr = `>${h}h ago`;
+    compactAgeStr = `${h}h ago`;
+  } else {
+    const d = Math.floor(elapsedSec / 86400);
+    relativeAgeStr = `${d}d ago`;
+    compactAgeStr = `${d}d ago`;
   }
 
   // Determine actual recorded clock time
@@ -665,12 +712,26 @@ function updateLastRecordedDisplay() {
 
   if (isSharingActive) {
     const fullDisplay = `Live: ${clockTimeStr} (${relativeAgeStr})`;
-    if (pillText) pillText.innerHTML = `<span class="rec-prefix live">Live:</span> ${clockTimeStr} (${relativeAgeStr})`;
-    if (telemText) telemText.textContent = fullDisplay;
+    if (pillText) {
+      if (isMobileUI()) {
+        pillText.textContent = compactAgeStr;
+      } else {
+        pillText.innerHTML = `<span class="rec-prefix live">Live:</span> ${clockTimeStr} (${relativeAgeStr})`;
+      }
+    }
+    if (telemText) telemText.textContent = isMobileUI() ? `${clockTimeStr} · ${compactAgeStr}` : fullDisplay;
+    if (statusDetail) statusDetail.textContent = fullDisplay;
   } else {
     const fullDisplay = `Last Active: ${clockTimeStr} (${relativeAgeStr} • Standby)`;
-    if (pillText) pillText.innerHTML = `<span class="rec-prefix standby">Last Active:</span> ${clockTimeStr} (${relativeAgeStr} • Standby)`;
-    if (telemText) telemText.textContent = fullDisplay;
+    if (pillText) {
+      if (isMobileUI()) {
+        pillText.textContent = compactAgeStr;
+      } else {
+        pillText.innerHTML = `<span class="rec-prefix standby">Last Active:</span> ${clockTimeStr} (${relativeAgeStr} • Standby)`;
+      }
+    }
+    if (telemText) telemText.textContent = isMobileUI() ? `${clockTimeStr} · ${compactAgeStr}` : fullDisplay;
+    if (statusDetail) statusDetail.textContent = `Last active ${clockTimeStr} (${relativeAgeStr})`;
   }
 }
 
@@ -710,11 +771,18 @@ function applyEffectiveSharingState() {
   if (sharingPill && sharingLabel) {
     if (isSharingActive) {
       sharingPill.className = 'sharing-pill active';
-      sharingLabel.textContent = 'SHARING ACTIVE';
+      sharingLabel.textContent = isMobileUI() ? 'Live' : 'SHARING ACTIVE';
     } else {
       sharingPill.className = 'sharing-pill stopped';
-      sharingLabel.textContent = 'STANDBY';
+      sharingLabel.textContent = isMobileUI() ? 'Standby' : 'STANDBY';
     }
+  }
+
+  // Sync Motion Lab mobile inline link text
+  const kinMobLink = document.getElementById('kinMobileLinkState');
+  if (kinMobLink) {
+    kinMobLink.textContent = isSharingActive ? 'Live' : 'Standby';
+    kinMobLink.classList.toggle('live', isSharingActive);
   }
 
   if (stateChanged) {
@@ -777,9 +845,14 @@ function setupFirebaseListeners() {
   db.ref('.info/connected').on('value', (snap) => {
     const badge = document.getElementById('connectionBadge');
     const label = document.getElementById('connectionText');
+    const mobBanner = document.getElementById('mobileConnBanner');
     if (snap.val() === true) {
       badge.className = 'status-pill connected';
       label.textContent = 'Live Connected';
+      if (mobBanner) {
+        mobBanner.classList.add('hidden');
+        mobBanner.classList.remove('offline');
+      }
       // Grant brief reconnect grace if device was active so network resume doesn't falsely flip to STANDBY
       if (firebaseActiveFlag || isSharingActive) {
         activeGraceUntilMs = Math.max(activeGraceUntilMs, Date.now() + 7000);
@@ -788,6 +861,11 @@ function setupFirebaseListeners() {
     } else {
       badge.className = 'status-pill disconnected';
       label.textContent = 'Offline';
+      if (mobBanner) {
+        mobBanner.textContent = 'Offline';
+        mobBanner.classList.remove('hidden');
+        mobBanner.classList.add('offline');
+      }
     }
   });
 
@@ -912,9 +990,13 @@ function setupFirebaseListeners() {
 
     // Update Telemetry & UI Cards
     document.getElementById('satsVal').textContent = sats;
-    document.getElementById('gpsFixStatus').textContent = sats >= 4 ? '3D GPS Fix' : (data.assisted ? 'A-GPS (Wi-Fi Seed)' : 'Searching Sky');
+    document.getElementById('gpsFixStatus').textContent = isMobileUI()
+      ? (sats >= 4 ? '3D Fix' : (data.assisted ? 'A-GPS' : 'Searching'))
+      : (sats >= 4 ? '3D GPS Fix' : (data.assisted ? 'A-GPS (Wi-Fi Seed)' : 'Searching Sky'));
     document.getElementById('tiltVal').textContent = tilt.toFixed(1);
     document.getElementById('tiltSubtext').textContent = `Roll: ${roll.toFixed(1)}° | Pitch: ${pitch.toFixed(1)}°`;
+    const mobAttEl = document.getElementById('mobileAttitudeVal');
+    if (mobAttEl) mobAttEl.textContent = `Roll ${roll.toFixed(1)}° · Pitch ${pitch.toFixed(1)}°`;
 
     // MPU chips on Ride Card
     document.getElementById('accelX').textContent = (ax >= 0 ? '+' : '') + ax.toFixed(2) + ' g';
@@ -1251,7 +1333,7 @@ function handleTripPointRecording(lat, lng, meta = {}) {
     const liveFare = calculateGovernmentFare(distKmVal, fareConfig);
     document.getElementById('liveTripDist').innerHTML = `${distKm} <small>km</small>`;
     const fareEl = document.getElementById('liveTripFare');
-    if (fareEl) fareEl.textContent = `৳${liveFare}`;
+    if (fareEl) uiSetCounter(fareEl, `৳${liveFare}`);
     document.getElementById('liveTripPoints').innerHTML = `${tripSession.points.length} <small>pts</small>`;
     updateGpsGuardNote(
       tripSession.anomalyRejectedCount > 0
@@ -1306,7 +1388,7 @@ function setupAdminRecordingControls() {
           const hrs = String(Math.floor(elapsedSec / 3600)).padStart(2, '0');
           const mins = String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, '0');
           const secs = String(elapsedSec % 60).padStart(2, '0');
-          if (timerEl) timerEl.textContent = `${hrs}:${mins}:${secs}`;
+          if (timerEl) uiSetCounter(timerEl, `${hrs}:${mins}:${secs}`);
         }, 1000);
 
         updateAdminRecordingUI();
@@ -1328,7 +1410,7 @@ function setupAdminRecordingControls() {
   // Start Trip Recording
   btnStart.addEventListener('click', () => {
     if (!isSharingActive) {
-      alert("Cannot record journey: The device is currently STOPPED. Start sharing on the device first.");
+      uiNotify('Device stopped. Press Button 1 on the tracker.', 'error');
       return;
     }
 
@@ -1376,21 +1458,28 @@ function setupAdminRecordingControls() {
       const hrs = String(Math.floor(elapsedSec / 3600)).padStart(2, '0');
       const mins = String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, '0');
       const secs = String(elapsedSec % 60).padStart(2, '0');
-      timerEl.textContent = `${hrs}:${mins}:${secs}`;
+      if (timerEl) uiSetCounter(timerEl, `${hrs}:${mins}:${secs}`);
     }, 1000);
 
     updateAdminRecordingUI();
   });
 
-  // End & Save Journey
-  btnEnd.addEventListener('click', () => {
+  // End & Save Journey (async + double-tap guarded + accessible confirm sheet)
+  let savingTripBusy = false;
+  btnEnd.addEventListener('click', async () => {
+    if (savingTripBusy) return;
     if (tripSession.points.length < 2) {
-      const confirmSave = confirm("The trip has very few recorded points. Do you still want to save it?");
+      const confirmSave = await uiConfirm({
+        title: 'Save short trip?',
+        message: 'The trip has very few recorded points. Do you still want to save it?',
+        confirmText: 'Save trip'
+      });
       if (!confirmSave) return;
     }
 
-    clearInterval(tripSession.timerInterval);
-    clearActiveTripBackup();
+    savingTripBusy = true;
+    btnEnd.disabled = true;
+
     const durationSeconds = Math.max(1, Math.floor((Date.now() - tripSession.startTime) / 1000));
     const distanceKm = parseFloat((tripSession.totalDistMeters / 1000).toFixed(2));
     const now = new Date();
@@ -1427,40 +1516,49 @@ function setupAdminRecordingControls() {
       points: tripSession.points
     };
 
-    // 1. Reset recording state immediately so active recorder disappears instantly
-    isRecordingTrip = false;
-    tripSession.points = [];
-    tripSession.totalDistMeters = 0;
-    tripSession.lastRecordedCoord = null;
-    tripSession.lastRecordedTime = null;
-    tripSession.anomalyRejectedCount = 0;
-    tripSession.unverifiedPoints = 0;
-    if (titleInput) titleInput.value = '';
-    if (activeRecordingPolyline && map) {
-      map.removeLayer(activeRecordingPolyline);
-      activeRecordingPolyline = null;
-    }
-    if (timerEl) timerEl.textContent = "00:00:00";
-    updateAdminRecordingUI();
-
-    // 2. Save to Firebase RTDB under /history
-    db.ref('history').push(tripRecord).then(() => {
-      // 3. Reload journeys page with fresh database data and open Journeys view
-      reloadJourneysPage().then(() => {
-        switchView('viewTrips');
-      });
-    }).catch(err => {
+    try {
+      await db.ref('history').push(tripRecord);
+      clearInterval(tripSession.timerInterval);
+      clearActiveTripBackup();
+      isRecordingTrip = false;
+      tripSession.points = [];
+      tripSession.totalDistMeters = 0;
+      tripSession.lastRecordedCoord = null;
+      tripSession.lastRecordedTime = null;
+      tripSession.anomalyRejectedCount = 0;
+      tripSession.unverifiedPoints = 0;
+      if (titleInput) titleInput.value = '';
+      if (activeRecordingPolyline && map) {
+        map.removeLayer(activeRecordingPolyline);
+        activeRecordingPolyline = null;
+      }
+      if (timerEl) timerEl.textContent = "00:00:00";
+      updateAdminRecordingUI();
+      uiNotify('Saved', 'success');
+      await reloadJourneysPage();
+      switchView('viewTrips');
+    } catch (err) {
       console.error("Error saving trip:", err);
-      alert("Failed to save trip to database: " + err.message);
-      reloadJourneysPage().then(() => {
-        switchView('viewTrips');
-      });
-    });
+      uiNotify('Failed to save trip: ' + err.message, 'error');
+    } finally {
+      savingTripBusy = false;
+      btnEnd.disabled = false;
+    }
   });
 
-  // Cancel & Discard
-  btnCancel.addEventListener('click', () => {
-    if (confirm("Discard this trip recording session?")) {
+  // Cancel & Discard (async + accessible confirm sheet)
+  let discardingTripBusy = false;
+  btnCancel.addEventListener('click', async () => {
+    if (discardingTripBusy) return;
+    discardingTripBusy = true;
+    try {
+      const ok = await uiConfirm({
+        title: 'Discard trip?',
+        message: 'Discard this trip recording session? Recorded points will not be saved.',
+        confirmText: 'Discard trip',
+        danger: true
+      });
+      if (!ok) return;
       clearInterval(tripSession.timerInterval);
       clearActiveTripBackup();
       isRecordingTrip = false;
@@ -1479,6 +1577,9 @@ function setupAdminRecordingControls() {
       if (timerEl) timerEl.textContent = "00:00:00";
       updateAdminRecordingUI();
       reloadJourneysPage();
+      uiNotify('Trip discarded');
+    } finally {
+      discardingTripBusy = false;
     }
   });
 }
@@ -1520,6 +1621,79 @@ function getCustomTripTitle(trip, tripNum) {
     return '';
   }
   return t;
+}
+
+let knownTripKeys = new Set();
+let hasRenderedTripsOnce = false;
+let activeModalTripKey = null;
+let tripActionBusy = false;
+
+async function editJourneyTitle(key, trip, tripNum) {
+  if (tripActionBusy) return;
+  tripActionBusy = true;
+  try {
+    const current = getCustomTripTitle(trip, tripNum);
+    const newTitle = await uiPrompt({
+      title: 'Edit journey title',
+      label: `Journey #${tripNum} title`,
+      defaultValue: current,
+      placeholder: 'e.g. Office Route, Test Run',
+      confirmText: 'Save title'
+    });
+    if (newTitle === null) return;
+    const trimmed = newTitle.trim();
+    if (trimmed) {
+      await db.ref('history/' + key + '/title').set(trimmed);
+      if (activeModalTripKey === key) {
+        const tEl = document.getElementById('modalTripTitle');
+        if (tEl) tEl.textContent = trimmed;
+      }
+      uiNotify('Saved', 'success');
+    } else {
+      await db.ref('history/' + key + '/title').remove();
+      if (activeModalTripKey === key) {
+        const tEl = document.getElementById('modalTripTitle');
+        if (tEl) tEl.textContent = `Journey #${tripNum}`;
+      }
+      uiNotify('Saved', 'success');
+    }
+  } catch (err) {
+    uiNotify('Failed to update title: ' + err.message, 'error');
+  } finally {
+    tripActionBusy = false;
+  }
+}
+
+async function deleteJourneyRecord(key) {
+  if (tripActionBusy) return;
+  tripActionBusy = true;
+  try {
+    const confirmed = await uiConfirm({
+      title: 'Delete journey?',
+      message: 'This recorded journey will be permanently deleted from the database.',
+      confirmText: 'Delete journey',
+      danger: true
+    });
+    if (!confirmed) return;
+
+    await db.ref('history/' + key).remove();
+    const remainingKeys = Object.keys(tripsHistoryCache || {}).filter(k => k !== key);
+    const maxPages = Math.max(1, Math.ceil(remainingKeys.length / tripsPerPage));
+    if (tripsCurrentPage > maxPages) {
+      tripsCurrentPage = maxPages;
+    }
+    if (activeModalTripKey === key) {
+      const modal = document.getElementById('tripModal');
+      if (modal) modal.classList.add('hidden');
+      activeModalTripKey = null;
+      if (window.ChalokUI) window.ChalokUI.unlockBodyScrollIfNoneOpen();
+    }
+    uiNotify('Deleted', 'success');
+  } catch (err) {
+    uiNotify('Failed to delete journey: ' + err.message, 'error');
+  } finally {
+    tripActionBusy = false;
+  }
 }
 
 function renderTripsList(historyData) {
@@ -1581,14 +1755,13 @@ function renderTripsList(historyData) {
   // Empty state: database empty
   if (chronologicalKeys.length === 0 && !shouldShowActiveCard) {
     if (paginationBar) paginationBar.style.display = 'none';
+    hasRenderedTripsOnce = true;
+    knownTripKeys = new Set();
     container.innerHTML = `
       <div class="empty-trips-state">
-        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <circle cx="12" cy="12" r="10"></circle>
-          <polyline points="12 6 12 12 16 14"></polyline>
-        </svg>
-        <h4>No Recorded Journeys Yet</h4>
-        <p>When Admin records a journey during live sharing, it will appear here with distance and route plottings.</p>
+        <i class="ph ph-path" style="font-size: 40px;" aria-hidden="true"></i>
+        <h4>No journeys yet</h4>
+        <p>No journeys yet. Recorded trips appear here.</p>
       </div>
     `;
     return;
@@ -1599,12 +1772,9 @@ function renderTripsList(historyData) {
     if (paginationBar) paginationBar.style.display = 'none';
     container.innerHTML = `
       <div class="empty-trips-state">
-        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <circle cx="11" cy="11" r="8"></circle>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </svg>
-        <h4>No Journeys Found</h4>
-        <p>No journeys matched your search "<b>${escapeHtml(tripsSearchQuery)}</b>". Try searching by #number, title, or address.</p>
+        <i class="ph ph-magnifying-glass" style="font-size: 40px;" aria-hidden="true"></i>
+        <h4>No journeys found</h4>
+        <p>No journeys matched "<b>${escapeHtml(tripsSearchQuery)}</b>".</p>
       </div>
     `;
     return;
@@ -1694,17 +1864,37 @@ function renderTripsList(historyData) {
         destName = trip.destinationName || destName;
       }
 
+      const fareNum = trip.estimatedFare !== undefined ? trip.estimatedFare : calculateGovernmentFare(dist, fareConfig);
+      const isEstimatedFare = trip.fareConfidence === 'ESTIMATED';
+      const shortDateStr = (trip.formattedDate || '').replace(/,\s*\d{4}/, '');
+      const isNewTripRow = hasRenderedTripsOnce && !knownTripKeys.has(key);
+
       const card = document.createElement('div');
       card.className = 'uber-trip-card';
       card.innerHTML = `
+        <!-- Mobile Divider Row (Section 7) -->
+        <div class="mobile-journey-row mobile-only">
+          <div class="mobile-journey-main">
+            <div class="mj-line1">
+              <span class="mj-title">${escapeHtml(displayTitle)}</span>
+              <span class="mj-fare">৳${fareNum}${isEstimatedFare ? '<span class="mj-est">est</span>' : ''}</span>
+            </div>
+            <div class="mj-line2">
+              <span class="mj-route">${escapeHtml(originName)} → ${escapeHtml(destName)}</span>
+              <span class="mj-dist">${Number(dist).toFixed(2)} km</span>
+            </div>
+            <div class="mj-meta">${escapeHtml(shortDateStr ? `${shortDateStr} · ${duration}` : duration)}</div>
+          </div>
+          <button type="button" class="mj-overflow-btn" aria-label="Options for ${escapeHtml(displayTitle)}">
+            <i class="ph ph-dots-three-vertical" aria-hidden="true"></i>
+          </button>
+        </div>
+
         <div class="trip-title-header-row">
           <span class="trip-number-badge">#${tripNum}</span>
           <span class="trip-named-title ${customTitle ? '' : 'no-custom-title'}" title="${escapeHtml(titleTooltip)}">${escapeHtml(displayTitle)}</span>
-          <button class="btn-edit-trip-title" data-key="${key}" title="${customTitle ? 'Edit journey title' : 'Add custom title'}">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-            </svg>
+          <button class="btn-edit-trip-title" data-key="${key}" aria-label="Edit journey title" title="${customTitle ? 'Edit journey title' : 'Add custom title'}">
+            <i class="ph ph-pencil-simple" aria-hidden="true"></i>
           </button>
         </div>
 
@@ -1713,14 +1903,14 @@ function renderTripsList(historyData) {
             <div class="timeline-point">
               <span class="point-dot start"></span>
               <div class="point-text-block">
-                <span class="point-address">${originName}</span>
+                <span class="point-address">${escapeHtml(originName)}</span>
                 <span class="point-role-caption">Pickup point</span>
               </div>
             </div>
             <div class="timeline-point">
               <span class="point-dot end"></span>
               <div class="point-text-block">
-                <span class="point-address">${destName}</span>
+                <span class="point-address">${escapeHtml(destName)}</span>
                 <span class="point-role-caption">Destination</span>
               </div>
             </div>
@@ -1728,8 +1918,8 @@ function renderTripsList(historyData) {
 
           <div class="trip-right-col">
             <div class="trip-metric-item">
-              <span class="m-caption">Payment ${trip.fareConfidence === 'ESTIMATED' ? '<span class="trip-confidence-tag" title="GPS degraded during part of trip">EST</span>' : ''}</span>
-              <span class="m-val fare-val">৳${trip.estimatedFare !== undefined ? trip.estimatedFare : calculateGovernmentFare(dist, fareConfig)}</span>
+              <span class="m-caption">Payment ${isEstimatedFare ? '<span class="trip-confidence-tag" title="GPS degraded during part of trip">EST</span>' : ''}</span>
+              <span class="m-val fare-val">৳${fareNum}</span>
             </div>
             <div class="trip-metric-item">
               <span class="m-caption">Distance</span>
@@ -1740,49 +1930,60 @@ function renderTripsList(historyData) {
 
         <div class="trip-card-footer">
           <div class="trip-meta-tags">
-            <span>Duration: <b>${duration}</b></span>
+            <span>Duration: <b>${escapeHtml(duration)}</b></span>
             <span>Points: <b>${ptsCount}</b></span>
-            <span class="trip-date">${trip.formattedDate || ''}</span>
+            <span class="trip-date">${escapeHtml(trip.formattedDate || '')}</span>
           </div>
           <div class="trip-footer-actions">
             <button class="btn-view-route" data-key="${key}" title="View journey map route">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
-              </svg>
+              <i class="ph ph-map-trifold" aria-hidden="true"></i>
               <span>View Route</span>
             </button>
-            <button class="btn-delete-trip" data-key="${key}" title="Delete this journey record">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-              </svg>
+            <button class="btn-delete-trip" data-key="${key}" aria-label="Delete journey" title="Delete this journey record">
+              <i class="ph ph-trash" aria-hidden="true"></i>
             </button>
           </div>
         </div>
       `;
 
+      // Tap mobile row opens Trip Details modal
+      card.addEventListener('click', (e) => {
+        if (!isMobileUI()) return;
+        if (e.target.closest('button')) return;
+        openTripModal(key, trip, tripNum);
+      });
+
+      const btnRowOverflow = card.querySelector('.mj-overflow-btn');
+      if (btnRowOverflow) {
+        btnRowOverflow.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (window.ChalokUI) {
+            window.ChalokUI.openMenuSheet(displayTitle, [
+              {
+                label: 'Edit title',
+                icon: 'pencil-simple',
+                onSelect: () => editJourneyTitle(key, trip, tripNum)
+              },
+              {
+                label: 'Delete journey',
+                icon: 'trash',
+                danger: true,
+                onSelect: () => deleteJourneyRecord(key)
+              }
+            ]);
+          }
+        });
+      }
+
       card.querySelector('.btn-view-route').addEventListener('click', () => {
-        openTripModal(key, trip);
+        openTripModal(key, trip, tripNum);
       });
 
       const btnEdit = card.querySelector('.btn-edit-trip-title');
       if (btnEdit) {
         btnEdit.addEventListener('click', (e) => {
           e.stopPropagation();
-          const current = getCustomTripTitle(trip, tripNum);
-          const newTitle = prompt(`Enter a title for Journey #${tripNum} (e.g. Office Route, Test Run):`, current);
-          if (newTitle !== null) {
-            const trimmed = newTitle.trim();
-            if (trimmed) {
-              db.ref('history/' + key + '/title').set(trimmed).catch(err => {
-                alert("Failed to update title: " + err.message);
-              });
-            } else {
-              db.ref('history/' + key + '/title').remove().catch(err => {
-                alert("Failed to clear title: " + err.message);
-              });
-            }
-          }
+          editJourneyTitle(key, trip, tripNum);
         });
       }
 
@@ -1790,31 +1991,28 @@ function renderTripsList(historyData) {
       if (btnDelete) {
         btnDelete.addEventListener('click', (e) => {
           e.stopPropagation();
-          const confirmed = confirm("Are you sure you want to delete this recorded journey from the database?");
-          if (!confirmed) return;
-
-          db.ref('history/' + key).remove().then(() => {
-            const remainingKeys = Object.keys(tripsHistoryCache || {}).filter(k => k !== key);
-            const maxPages = Math.max(1, Math.ceil(remainingKeys.length / tripsPerPage));
-            if (tripsCurrentPage > maxPages) {
-              tripsCurrentPage = maxPages;
-            }
-          }).catch(err => {
-            alert("Failed to delete journey: " + err.message);
-          });
+          deleteJourneyRecord(key);
         });
       }
 
       container.appendChild(card);
+      if (isNewTripRow && window.ChalokUI) {
+        window.ChalokUI.animateNewListRow(card);
+      }
     });
   }
+
+  knownTripKeys = new Set(chronologicalKeys);
+  hasRenderedTripsOnce = true;
 
   // Update Pagination Controls
   if (paginationBar) {
     if (totalTrips > tripsPerPage) {
       paginationBar.style.display = 'flex';
       if (paginationInfo) {
-        paginationInfo.textContent = `Page ${tripsCurrentPage} of ${totalPages} (${totalTrips} journeys)`;
+        paginationInfo.textContent = isMobileUI()
+          ? `${tripsCurrentPage} / ${totalPages}`
+          : `Page ${tripsCurrentPage} of ${totalPages} (${totalTrips} journeys)`;
       }
       if (btnPrev) btnPrev.disabled = (tripsCurrentPage <= 1);
       if (btnNext) btnNext.disabled = (tripsCurrentPage >= totalPages);
@@ -1824,18 +2022,29 @@ function renderTripsList(historyData) {
   }
 }
 
-// Clear History Button
+// Clear History Button (async + double-tap guarded + accessible confirm sheet)
 function setupClearHistoryButton() {
-  document.getElementById('btnClearAllHistory').addEventListener('click', () => {
-    const confirmed = confirm("Are you sure you want to permanently clear all recorded journey history from the database?");
-    if (!confirmed) return;
+  let clearHistoryBusy = false;
+  document.getElementById('btnClearAllHistory').addEventListener('click', async () => {
+    if (clearHistoryBusy) return;
+    clearHistoryBusy = true;
+    try {
+      const confirmed = await uiConfirm({
+        title: 'Clear journey history?',
+        message: 'Permanently delete all recorded journeys from the database?',
+        confirmText: 'Clear history',
+        danger: true
+      });
+      if (!confirmed) return;
 
-    db.ref('history').remove().then(() => {
+      await db.ref('history').remove();
       tripsCurrentPage = 1;
-      alert("All journey history records have been cleared.");
-    }).catch(err => {
-      alert("Failed to clear history: " + err.message);
-    });
+      uiNotify('Deleted', 'success');
+    } catch (err) {
+      uiNotify('Failed to clear history: ' + err.message, 'error');
+    } finally {
+      clearHistoryBusy = false;
+    }
   });
 }
 
@@ -1914,9 +2123,16 @@ function setupTripsToolbar() {
 // =============================================================================
 // FOCUSED TRIP MODAL (Fraction Rectangle Bounding Box Viewer - Uber Details)
 // =============================================================================
-function openTripModal(tripKey, trip) {
+function openTripModal(tripKey, trip, tripNum = 1) {
   const modal = document.getElementById('tripModal');
+  activeModalTripKey = tripKey;
   modal.classList.remove('hidden');
+  if (window.ChalokUI) window.ChalokUI.lockBodyScroll();
+
+  const btnEditModal = document.getElementById('btnModalEditTrip');
+  const btnDelModal = document.getElementById('btnModalDeleteTrip');
+  if (btnEditModal) btnEditModal.onclick = () => editJourneyTitle(tripKey, trip, tripNum);
+  if (btnDelModal) btnDelModal.onclick = () => deleteJourneyRecord(tripKey);
 
   const customTitle = getCustomTripTitle(trip);
   const distKm = Number(trip.distanceKm || 0);
@@ -2039,9 +2255,15 @@ function setupTripModalClose() {
   const btnDismiss = document.getElementById('btnDismissModal');
   const backdrop = modal.querySelector('.modal-backdrop');
 
-  if (btnClose) btnClose.addEventListener('click', () => modal.classList.add('hidden'));
-  if (btnDismiss) btnDismiss.addEventListener('click', () => modal.classList.add('hidden'));
-  if (backdrop) backdrop.addEventListener('click', () => modal.classList.add('hidden'));
+  const closeTripModal = () => {
+    modal.classList.add('hidden');
+    activeModalTripKey = null;
+    if (window.ChalokUI) window.ChalokUI.unlockBodyScrollIfNoneOpen();
+  };
+
+  if (btnClose) btnClose.addEventListener('click', closeTripModal);
+  if (btnDismiss) btnDismiss.addEventListener('click', closeTripModal);
+  if (backdrop) backdrop.addEventListener('click', closeTripModal);
 }
 
 // =============================================================================
@@ -2083,8 +2305,19 @@ function setupNavigation() {
   });
 
   // Handle window resizing and mobile orientation changes
+  let lastMobileState = isMobileUI();
   window.addEventListener('resize', () => {
     ensureMapRender();
+    const nowMobile = isMobileUI();
+    if (nowMobile !== lastMobileState) {
+      lastMobileState = nowMobile;
+      applyEffectiveSharingState();
+      updateLastRecordedDisplay();
+      populateFareConfigInputs(fareConfig);
+      renderTripsList(tripsHistoryCache);
+      if (typeof updateKinematicsStandbyStatus === 'function') updateKinematicsStandbyStatus();
+      if (typeof renderKinematicsRuns === 'function') renderKinematicsRuns();
+    }
   });
   window.addEventListener('orientationchange', () => {
     setTimeout(ensureMapRender, 200);
@@ -2108,31 +2341,16 @@ function showModeSwitchToast(mode) {
 
   if (mode === 'admin') {
     toast.classList.add('admin-active');
-    iconWrap.innerHTML = `
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-        <path d="m9 12 2 2 4-4"></path>
-      </svg>
-    `;
-    textEl.textContent = 'Admin Mode Active (Journey Controls)';
+    iconWrap.innerHTML = `<i class="ph ph-shield-check" aria-hidden="true"></i>`;
+    textEl.textContent = isMobileUI() ? 'Admin mode' : 'Admin Mode Active (Journey Controls)';
   } else if (mode === 'passenger') {
     toast.classList.remove('admin-active');
-    iconWrap.innerHTML = `
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-        <circle cx="12" cy="7" r="4"></circle>
-      </svg>
-    `;
-    textEl.textContent = 'Passenger Profile Active (Code & Proximity)';
+    iconWrap.innerHTML = `<i class="ph ph-user" aria-hidden="true"></i>`;
+    textEl.textContent = isMobileUI() ? 'Passenger mode' : 'Passenger Profile Active (Code & Proximity)';
   } else {
     toast.classList.remove('admin-active');
-    iconWrap.innerHTML = `
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-        <circle cx="12" cy="12" r="9"></circle>
-        <circle cx="12" cy="12" r="2"></circle>
-      </svg>
-    `;
-    textEl.textContent = 'Rider / Driver Mode Active (Queue & Telemetry)';
+    iconWrap.innerHTML = `<i class="ph ph-steering-wheel" aria-hidden="true"></i>`;
+    textEl.textContent = isMobileUI() ? 'Rider mode' : 'Rider / Driver Mode Active (Queue & Telemetry)';
   }
 
   modeToastTimeout = setTimeout(() => {
@@ -2150,9 +2368,18 @@ function setAppMode(mode, triggeredByUser = false) {
   const btnPassenger = document.getElementById('btnPassengerMode');
   const btnAdmin = document.getElementById('btnAdminMode');
 
-  if (btnRider) btnRider.classList.toggle('active', mode === 'rider');
-  if (btnPassenger) btnPassenger.classList.toggle('active', mode === 'passenger');
-  if (btnAdmin) btnAdmin.classList.toggle('active', mode === 'admin');
+  if (btnRider) {
+    btnRider.classList.toggle('active', mode === 'rider');
+    btnRider.setAttribute('aria-selected', String(mode === 'rider'));
+  }
+  if (btnPassenger) {
+    btnPassenger.classList.toggle('active', mode === 'passenger');
+    btnPassenger.setAttribute('aria-selected', String(mode === 'passenger'));
+  }
+  if (btnAdmin) {
+    btnAdmin.classList.toggle('active', mode === 'admin');
+    btnAdmin.setAttribute('aria-selected', String(mode === 'admin'));
+  }
 
   const passengerPanel = document.getElementById('passengerRidePanel');
   const driverPanel = document.getElementById('driverDispatchPanel');
@@ -2162,6 +2389,10 @@ function setAppMode(mode, triggeredByUser = false) {
   if (fareConfigPanel) fareConfigPanel.classList.toggle('hidden', mode !== 'admin');
 
   updateAdminRecordingUI();
+  if (window.ChalokUI) {
+    window.ChalokUI.syncRoleThumb(triggeredByUser);
+    window.ChalokUI.applyAdminMobileTab('trip', false);
+  }
   if (mode === 'passenger' && typeof requestPassengerLocation === 'function') {
     requestPassengerLocation();
   }
@@ -2434,11 +2665,11 @@ function updateActiveRideStatsUI() {
   const drvFare = document.getElementById('drvActiveFare');
 
   if (paxDist) paxDist.textContent = distText;
-  if (paxDur) paxDur.textContent = durText;
-  if (paxFare) paxFare.textContent = fareText;
+  if (paxDur) uiSetCounter(paxDur, durText);
+  if (paxFare) uiSetCounter(paxFare, fareText);
   if (drvDist) drvDist.textContent = distText;
-  if (drvDur) drvDur.textContent = durText;
-  if (drvFare) drvFare.textContent = fareText;
+  if (drvDur) uiSetCounter(drvDur, durText);
+  if (drvFare) uiSetCounter(drvFare, fareText);
 }
 
 function startActiveRideTracking(req) {
@@ -2614,6 +2845,9 @@ function finalizeAndSaveActiveRide(req, removeRequest = true) {
   });
 }
 
+let knownQueueReqIds = new Set();
+let hasRenderedQueueOnce = false;
+
 function renderRideDispatchPanels() {
   const allReqs = Object.keys(rideRequestsMap || {})
     .map(k => ({ ...rideRequestsMap[k], id: k }))
@@ -2639,6 +2873,8 @@ function renderRideDispatchPanels() {
   // Update Passenger Fare Policy Label & Proximity Box
   const paxPolicyEl = document.getElementById('paxFarePolicyText');
   if (paxPolicyEl) paxPolicyEl.textContent = `Dhaka Govt Fare: ${activeFareSummary}`;
+  const paxCompactEl = document.getElementById('paxFareCompactLabel');
+  if (paxCompactEl) paxCompactEl.textContent = `Fare from ৳${fareConfig.minFare}`;
   updatePassengerProximityUI();
 
   // --- A. PASSENGER PANEL ---
@@ -2663,10 +2899,12 @@ function renderRideDispatchPanels() {
     if (!myReq) {
       paxForm.classList.remove('hidden');
       if (paxBadge) paxBadge.textContent = 'Ready';
+      if (window.ChalokUI) window.ChalokUI.updatePassengerStepper('request');
     } else if (myReq.status === 'queued') {
       paxQueuedBox.classList.remove('hidden');
       const pos = queuedReqs.findIndex(r => r.id === myReq.id) + 1;
       if (paxBadge) paxBadge.textContent = `Sent (#${pos})`;
+      if (window.ChalokUI) window.ChalokUI.updatePassengerStepper('waiting');
       const posEl = document.getElementById('paxQueuePositionText');
       const detEl = document.getElementById('paxQueuedDetails');
       if (posEl) posEl.textContent = `Code: ${myReq.vehicleCode || 'TEST'} · Queue #${pos}`;
@@ -2676,6 +2914,7 @@ function renderRideDispatchPanels() {
     } else {
       paxActiveBox.classList.remove('hidden');
       if (paxBadge) paxBadge.textContent = 'On Ride';
+      if (window.ChalokUI) window.ChalokUI.updatePassengerStepper('riding');
       const infoEl = document.getElementById('paxActiveRideInfo');
       if (infoEl) {
         infoEl.textContent = `Driver accepted (${myReq.vehicleCode || 'TEST'}). ${myReq.pickup} -> ${myReq.destination}. Route & Dhaka Govt fare auto-save to Journeys on completion.`;
@@ -2685,12 +2924,17 @@ function renderRideDispatchPanels() {
   }
 
   // --- B. DRIVER / RIDER PANEL & AUTO-POPUP MODAL ---
+  const drvPanel = document.getElementById('driverDispatchPanel');
   const drvCountBadge = document.getElementById('driverQueueCountBadge');
   const drvActiveBox = document.getElementById('driverActiveRideBox');
   const drvQueueList = document.getElementById('driverQueueList');
 
+  if (drvPanel) {
+    drvPanel.classList.toggle('is-queue-empty', queuedReqs.length === 0);
+  }
   if (drvCountBadge) {
     drvCountBadge.textContent = `${queuedReqs.length} Queued`;
+    drvCountBadge.classList.toggle('is-empty', queuedReqs.length === 0);
   }
 
   if (drvActiveBox) {
@@ -2710,15 +2954,15 @@ function renderRideDispatchPanels() {
 
   if (drvQueueList) {
     if (queuedReqs.length === 0) {
-      drvQueueList.innerHTML = `<div class="dispatch-empty-note">${
-        activeRideReq
-          ? 'Ride active & auto-recording. Press Button 2 on ESP32 or tap Complete to save journey.'
-          : 'No ride requests in queue. Nearby passenger enters code "test" to ping this tracker.'
-      }</div>`;
+      if (activeRideReq) {
+        drvQueueList.innerHTML = `<div class="dispatch-empty-note desktop-only-copy">Ride active &amp; auto-recording. Press Button 2 on ESP32 or tap Complete to save journey.</div>`;
+      } else {
+        drvQueueList.innerHTML = `<div class="dispatch-empty-note"><div class="rider-empty-title">No requests</div><div class="rider-empty-sub">Riders use code test</div></div>`;
+      }
     } else {
       const driverBusy = Boolean(activeRideReq);
       drvQueueList.innerHTML = queuedReqs.map((req, idx) => `
-        <div class="queue-req-card">
+        <div class="queue-req-card" data-req-id="${escapeHtml(req.id)}">
           <div class="queue-req-top">
             <span class="queue-req-name">#${idx + 1} ${escapeHtml(req.passengerName || 'Passenger')}</span>
             <span class="queue-req-fare">Code: ${escapeHtml(req.vehicleCode || 'TEST')}</span>
@@ -2734,7 +2978,18 @@ function renderRideDispatchPanels() {
           </div>
         </div>
       `).join('');
+
+      if (hasRenderedQueueOnce && window.ChalokUI) {
+        queuedReqs.forEach((req) => {
+          if (!knownQueueReqIds.has(req.id)) {
+            const el = drvQueueList.querySelector(`.queue-req-card[data-req-id="${CSS.escape ? CSS.escape(req.id) : req.id}"]`);
+            if (el) window.ChalokUI.animateNewListRow(el);
+          }
+        });
+      }
     }
+    knownQueueReqIds = new Set(queuedReqs.map(r => r.id));
+    hasRenderedQueueOnce = true;
   }
 
   // --- C. AUTO-OPEN DRIVER INCOMING REQUEST POPUP MODAL ---
@@ -2768,6 +3023,7 @@ function renderRideDispatchPanels() {
       if (fareEl) fareEl.textContent = topQueued.fareRuleSummary || activeFareSummary;
 
       popupModal.classList.remove('hidden');
+      if (window.ChalokUI) window.ChalokUI.lockBodyScroll();
       if (lastChimedReqId !== topQueued.id) {
         lastChimedReqId = topQueued.id;
         playDriverNotificationBeep();
@@ -2775,6 +3031,7 @@ function renderRideDispatchPanels() {
     } else {
       activePopupReqId = null;
       popupModal.classList.add('hidden');
+      if (window.ChalokUI) window.ChalokUI.unlockBodyScrollIfNoneOpen();
     }
   }
 }
@@ -2783,7 +3040,7 @@ function acceptQueuedRide(reqId) {
   const allReqs = Object.values(rideRequestsMap || {});
   const busy = allReqs.some(r => r && (r.status === 'active_ride' || r.status === 'otp_confirmed'));
   if (busy) {
-    alert('A ride is already active. Complete it first before accepting another.');
+    uiNotify('A ride is already active. Complete it first.', 'error');
     return;
   }
   const reqObj = rideRequestsMap[reqId];
@@ -2792,7 +3049,8 @@ function acceptQueuedRide(reqId) {
     acceptedAt: Date.now()
   }).then(() => {
     if (reqObj) syncTrackerIncomingRequest({ ...reqObj, id: reqId }, 'active');
-  }).catch(err => alert('Failed to accept ride: ' + err.message));
+    uiNotify('Ride started', 'success');
+  }).catch(err => uiNotify('Failed to accept ride: ' + err.message, 'error'));
 }
 
 function declineQueuedRide(reqId) {
@@ -2802,7 +3060,8 @@ function declineQueuedRide(reqId) {
       .map(k => ({ ...rideRequestsMap[k], id: k }))
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     syncTrackerIncomingRequest(remainingQueued[0] || null);
-  }).catch(err => alert('Failed to reject ride: ' + err.message));
+    uiNotify('Request rejected');
+  }).catch(err => uiNotify('Failed to reject ride: ' + err.message, 'error'));
 }
 
 window.acceptQueuedRide = acceptQueuedRide;
@@ -2831,6 +3090,7 @@ function setupRideDispatchFlow() {
     if (activePopupReqId) dismissedPopupReqIds.add(activePopupReqId);
     const modal = document.getElementById('driverIncomingReqModal');
     if (modal) modal.classList.add('hidden');
+    if (window.ChalokUI) window.ChalokUI.unlockBodyScrollIfNoneOpen();
   };
 
   if (btnPopupAccept) {
@@ -2917,7 +3177,8 @@ function setupRideDispatchFlow() {
       newRef.set(reqPayload).then(() => {
         // Simultaneously alert the ESP32 physical tracker
         syncTrackerIncomingRequest({ ...reqPayload, id: newRef.key }, 'queued');
-      }).catch(err => alert('Could not send ride request: ' + err.message));
+        uiNotify('Request sent', 'success');
+      }).catch(err => uiNotify('Could not send ride request: ' + err.message, 'error'));
     });
   }
 
@@ -2933,7 +3194,8 @@ function setupRideDispatchFlow() {
       db.ref('ride_requests/' + targetId).remove().then(() => {
         saveLocalPassengerRequestId(null);
         syncTrackerIncomingRequest(null);
-      }).catch(err => alert('Could not cancel request: ' + err.message));
+        uiNotify('Request cancelled');
+      }).catch(err => uiNotify('Could not cancel request: ' + err.message, 'error'));
     });
   }
 
@@ -3021,7 +3283,12 @@ function populateFareConfigInputs(cfg) {
     cfg.billingMode === DEFAULT_FARE_CONFIG.billingMode &&
     cfg.graceMeters === DEFAULT_FARE_CONFIG.graceMeters
   );
-  if (pill) pill.textContent = isDefault ? 'Dec 2026 Default' : 'Custom Admin Rate';
+  if (pill) {
+    pill.classList.toggle('is-default', isDefault);
+    pill.textContent = isDefault
+      ? 'Dec 2026 Default'
+      : (isMobileUI() ? 'Edited' : 'Custom Admin Rate');
+  }
   renderFareConfigPreview(cfg);
 }
 
@@ -3055,35 +3322,61 @@ function setupAdminFareConfig() {
   const btnSave = document.getElementById('btnSaveFareConfig');
   const btnReset = document.getElementById('btnResetFareConfig');
 
+  let fareSaveBusy = false;
   if (btnSave) {
-    btnSave.addEventListener('click', () => {
+    btnSave.addEventListener('click', async () => {
+      if (fareSaveBusy) return;
+      fareSaveBusy = true;
+      btnSave.disabled = true;
+      const prevCfg = { ...fareConfig };
       const draft = readFareInputsDraft();
-      fareConfig = draft;
       try {
-        localStorage.setItem('chalok_fare_config', JSON.stringify(draft));
-      } catch (e) {}
-      db.ref('settings/fareConfig').set({
-        ...draft,
-        updatedAt: Date.now()
-      }).then(() => {
-        const pill = document.getElementById('fareConfigStatusPill');
-        if (pill) pill.textContent = 'Saved to Cloud';
-      }).catch(err => alert('Could not save fare config: ' + err.message));
+        await db.ref('settings/fareConfig').set({
+          ...draft,
+          updatedAt: Date.now()
+        });
+        fareConfig = draft;
+        try {
+          localStorage.setItem('chalok_fare_config', JSON.stringify(draft));
+        } catch (e) {}
+        populateFareConfigInputs(fareConfig);
+        uiNotify('Saved', 'success');
+      } catch (err) {
+        fareConfig = prevCfg;
+        uiNotify('Could not save fare config: ' + err.message, 'error');
+      } finally {
+        fareSaveBusy = false;
+        btnSave.disabled = false;
+      }
     });
   }
 
+  let fareResetBusy = false;
   if (btnReset) {
-    btnReset.addEventListener('click', () => {
+    btnReset.addEventListener('click', async () => {
+      if (fareResetBusy) return;
+      fareResetBusy = true;
+      btnReset.disabled = true;
+      const prevCfg = { ...fareConfig };
       const def = { ...DEFAULT_FARE_CONFIG };
-      fareConfig = def;
-      populateFareConfigInputs(def);
       try {
-        localStorage.setItem('chalok_fare_config', JSON.stringify(def));
-      } catch (e) {}
-      db.ref('settings/fareConfig').set({
-        ...def,
-        updatedAt: Date.now()
-      }).catch(err => alert('Could not reset fare config: ' + err.message));
+        await db.ref('settings/fareConfig').set({
+          ...def,
+          updatedAt: Date.now()
+        });
+        fareConfig = def;
+        populateFareConfigInputs(def);
+        try {
+          localStorage.setItem('chalok_fare_config', JSON.stringify(def));
+        } catch (e) {}
+        uiNotify('Saved', 'success');
+      } catch (err) {
+        fareConfig = prevCfg;
+        uiNotify('Could not reset fare config: ' + err.message, 'error');
+      } finally {
+        fareResetBusy = false;
+        btnReset.disabled = false;
+      }
     });
   }
 }
@@ -3459,6 +3752,7 @@ function syncKinematicsWithFirebase() {
 
 function updateKinematicsStandbyStatus() {
   const badge = document.getElementById('kinDeviceLinkBadge');
+  const mobLink = document.getElementById('kinMobileLinkState');
   const btnRecord = document.getElementById('btnToggleKinRecord');
   const btnText = document.getElementById('kinRecordBtnText');
 
@@ -3471,11 +3765,15 @@ function updateKinematicsStandbyStatus() {
       badge.textContent = 'Device on Standby';
     }
   }
+  if (mobLink) {
+    mobLink.textContent = isSharingActive ? 'Live' : 'Standby';
+    mobLink.classList.toggle('live', isSharingActive);
+  }
 
   // Safety: If device went into standby during an active recording run, halt and save immediately
   if (isKinRecording && !isSharingActive) {
     stopKinematicsRecording(true);
-    alert("Recording halted: Tracker went into STANDBY mode. The recorded run has been saved.");
+    uiNotify('Recording stopped: tracker entered Standby. Run saved.', 'error');
     return;
   }
 
@@ -3485,12 +3783,12 @@ function updateKinematicsStandbyStatus() {
       btnRecord.classList.add('disabled-standby');
       btnRecord.classList.remove('idle', 'recording', 'finishing');
       btnRecord.title = 'Device is currently on standby. Press sharing button on tracker to record.';
-      btnText.textContent = 'Standby - Start Sharing First';
+      btnText.textContent = isMobileUI() ? 'Start sharing on tracker' : 'Standby - Start Sharing First';
     } else {
       btnRecord.classList.remove('disabled-standby', 'finishing');
       btnRecord.classList.add('idle');
       btnRecord.title = '';
-      btnText.textContent = `Start Recording ${cfg ? cfg.name : ''}`;
+      btnText.textContent = isMobileUI() ? 'Start' : `Start Recording ${cfg ? cfg.name : ''}`;
     }
   }
 }
@@ -3505,10 +3803,13 @@ function selectKinematicsManeuver(key) {
     btn.classList.toggle('active', btn.getAttribute('data-maneuver') === key);
   });
 
-  // Sync mobile dropdown selector
+  // Sync mobile dropdown selector & mobile picker button
   const mobSelect = document.getElementById('kinMobileSelect');
   if (mobSelect && mobSelect.value !== key) {
     mobSelect.value = key;
+  }
+  if (window.ChalokUI && typeof window.ChalokUI.syncManeuverPickerDisplay === 'function') {
+    window.ChalokUI.syncManeuverPickerDisplay(key);
   }
 
   // Update stage header and instructions
@@ -3532,13 +3833,13 @@ function selectKinematicsManeuver(key) {
   if (btnText && !isKinRecording) {
     if (!isSharingActive) {
       if (btnRecord) btnRecord.classList.add('disabled-standby');
-      btnText.textContent = 'Standby - Start Sharing First';
+      btnText.textContent = isMobileUI() ? 'Start sharing on tracker' : 'Standby - Start Sharing First';
     } else {
       if (btnRecord) {
         btnRecord.classList.remove('disabled-standby');
         btnRecord.classList.add('idle');
       }
-      btnText.textContent = `Start Recording ${cfg.name}`;
+      btnText.textContent = isMobileUI() ? 'Start' : `Start Recording ${cfg.name}`;
     }
   }
 
@@ -3579,6 +3880,11 @@ function updateKinematicsHUDElements(telem) {
       linkBadge.textContent = 'Device on Standby';
       linkBadge.className = 'link-status-badge standby';
     }
+  }
+  const mobLink = document.getElementById('kinMobileLinkState');
+  if (mobLink) {
+    mobLink.textContent = isSharingActive ? 'Live' : 'Standby';
+    mobLink.classList.toggle('live', isSharingActive);
   }
 }
 
@@ -3719,7 +4025,7 @@ function maybeFinalizePendingKinStop() {
 function startKinematicsRecording() {
   // Prevent recording if device is on standby
   if (!isSharingActive) {
-    alert("Cannot start recording: The device is currently on STANDBY.\nPress the sharing button on your physical tracker to start active sharing before recording kinematic maneuvers.");
+    uiNotify('Start sharing on tracker first.', 'error');
     return;
   }
 
@@ -3750,7 +4056,7 @@ function startKinematicsRecording() {
     btnRecord.classList.remove('idle', 'disabled-standby', 'finishing');
     btnRecord.classList.add('recording');
   }
-  if (btnText) btnText.textContent = `Stop & Save Run`;
+  if (btnText) btnText.textContent = isMobileUI() ? 'Stop and save' : `Stop & Save Run`;
   if (liveStats) liveStats.classList.remove('hidden');
   if (liveTimer) liveTimer.textContent = '00:00.0';
   if (liveSamples) liveSamples.textContent = '0';
@@ -3767,7 +4073,7 @@ function startKinematicsRecording() {
     const secs = String(totalSec % 60).padStart(2, '0');
     const tenths = Math.floor((elapsedMs % 1000) / 100);
     if (liveTimer) {
-      liveTimer.textContent = `${mins}:${secs}.${tenths}`;
+      uiSetCounter(liveTimer, `${mins}:${secs}.${tenths}`);
     }
     if (isKinStopPending) {
       updateKinPendingStopButtonUI(elapsedMs);
@@ -3854,7 +4160,9 @@ function finalizeKinematicsRecording() {
     }
   }
   if (btnText) {
-    btnText.textContent = isSharingActive ? `Start Recording ${displayCfg.name}` : `Standby - Start Sharing First`;
+    btnText.textContent = isSharingActive
+      ? (isMobileUI() ? 'Start' : `Start Recording ${displayCfg.name}`)
+      : (isMobileUI() ? 'Start sharing on tracker' : `Standby - Start Sharing First`);
   }
   if (liveStats) liveStats.classList.add('hidden');
 
@@ -3927,6 +4235,9 @@ function finalizeKinematicsRecording() {
   openKinRunModal(runId);
 }
 
+let knownKinRunIds = new Set();
+let hasRenderedKinRunsOnce = false;
+
 function renderKinematicsRuns() {
   const container = document.getElementById('kinRunsList');
   const countBadge = document.getElementById('kinRunsCountBadge');
@@ -3960,30 +4271,22 @@ function renderKinematicsRuns() {
     if (kinRunsFilter === 'current' && totalRunsInHistory > 0) {
       container.innerHTML = `
         <div class="kin-empty-state">
-          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="16" y1="13" x2="8" y2="13"></line>
-            <line x1="16" y1="17" x2="8" y2="17"></line>
-          </svg>
+          <i class="ph ph-waveform" style="font-size: 32px;" aria-hidden="true"></i>
           <h4>No Recorded Runs for ${escapeHtml(curName)} Yet</h4>
-          <p>You have <strong>${totalRunsInHistory} run(s)</strong> saved in other maneuver categories. Click <strong>"All Maneuvers"</strong> above to view all runs, or record a new run for ${escapeHtml(curName)}.</p>
+          <p>You have <strong>${totalRunsInHistory} run(s)</strong> saved in other maneuver categories. Switch to <strong>All</strong> to view them, or record a new run.</p>
         </div>
       `;
     } else {
       container.innerHTML = `
         <div class="kin-empty-state">
-          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="16" y1="13" x2="8" y2="13"></line>
-            <line x1="16" y1="17" x2="8" y2="17"></line>
-          </svg>
+          <i class="ph ph-waveform" style="font-size: 32px;" aria-hidden="true"></i>
           <h4>No Recorded Runs for ${escapeHtml(curName)} Yet</h4>
-          <p>Click "Start Recording", move the device to mimic ${escapeHtml(curName)}, then click "Stop & Save Run" to generate your tabular dataset.</p>
+          <p>Tap Start while the tracker is live to record a maneuver run.</p>
         </div>
       `;
     }
+    knownKinRunIds = new Set(kinRunsHistory.map(r => r.id));
+    hasRenderedKinRunsOnce = true;
     if (paginationBar) paginationBar.style.display = 'none';
     return;
   }
@@ -4019,19 +4322,19 @@ function renderKinematicsRuns() {
         <!-- 4-Tile Quick Metric Overview -->
         <div class="kin-run-stat-grid">
           <div class="kin-stat-item">
-            <span class="kin-stat-key">PITCH PEAK / MIN</span>
+            <span class="kin-stat-key">Pitch peak / min</span>
             <span class="kin-stat-val">${(run.summary.maxPitch >= 0 ? '+' : '') + run.summary.maxPitch.toFixed(1)}° / ${(run.summary.minPitch >= 0 ? '+' : '') + run.summary.minPitch.toFixed(1)}°</span>
           </div>
           <div class="kin-stat-item">
-            <span class="kin-stat-key">ROLL PEAK / MIN</span>
+            <span class="kin-stat-key">Roll peak / min</span>
             <span class="kin-stat-val">${(run.summary.maxRoll >= 0 ? '+' : '') + run.summary.maxRoll.toFixed(1)}° / ${(run.summary.minRoll >= 0 ? '+' : '') + run.summary.minRoll.toFixed(1)}°</span>
           </div>
           <div class="kin-stat-item">
-            <span class="kin-stat-key">AX VERT / AZ LONG</span>
+            <span class="kin-stat-key">Ax vert / Az long</span>
             <span class="kin-stat-val">${(run.summary.maxAx >= 0 ? '+' : '') + run.summary.maxAx.toFixed(2)}g / ${(run.summary.minAz >= 0 ? '+' : '') + run.summary.minAz.toFixed(2)}g</span>
           </div>
           <div class="kin-stat-item">
-            <span class="kin-stat-key">PEAK SPEED</span>
+            <span class="kin-stat-key">Peak speed</span>
             <span class="kin-stat-val">${run.summary.maxSpeed.toFixed(1)} km/h</span>
           </div>
         </div>
@@ -4039,29 +4342,17 @@ function renderKinematicsRuns() {
         <!-- Actions Row: Modal Table Trigger, CSV Export, Delete Authority -->
         <div class="kin-run-actions-row">
           <button class="btn-toggle-table" onclick="openKinRunModal('${run.id}')" title="Open full tabular log dialog">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-              <line x1="3" y1="9" x2="21" y2="9"></line>
-              <line x1="3" y1="15" x2="21" y2="15"></line>
-              <line x1="9" y1="3" x2="9" y2="21"></line>
-            </svg>
-            <span>Open Record Table (${run.samples.length} rows)</span>
+            <i class="ph ph-table" aria-hidden="true"></i>
+            <span>Table (${run.samples.length})</span>
           </button>
 
           <div class="run-action-btns">
             <button class="btn-run-action" onclick="exportSingleRunCSV('${run.id}')" title="Download CSV for this run">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="7 10 12 15 17 10"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3"></line>
-              </svg>
+              <i class="ph ph-download-simple" aria-hidden="true"></i>
               <span>CSV</span>
             </button>
             <button class="btn-run-action danger" onclick="deleteKinematicsRun('${run.id}')" title="Delete this test run">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-              </svg>
+              <i class="ph ph-trash" aria-hidden="true"></i>
               <span>Delete</span>
             </button>
           </div>
@@ -4070,11 +4361,30 @@ function renderKinematicsRuns() {
     `;
   }).join('');
 
+  // Mobile tap-to-expand run rows + Animated List slide-in for newly added runs only
+  container.querySelectorAll('.kin-run-card').forEach((cardEl) => {
+    const hdr = cardEl.querySelector('.kin-run-header');
+    if (hdr) {
+      hdr.addEventListener('click', () => {
+        if (!isMobileUI()) return;
+        cardEl.classList.toggle('is-expanded');
+      });
+    }
+    const runId = cardEl.id.replace('runCard_', '');
+    if (hasRenderedKinRunsOnce && !knownKinRunIds.has(runId) && window.ChalokUI) {
+      window.ChalokUI.animateNewListRow(cardEl);
+    }
+  });
+  knownKinRunIds = new Set(kinRunsHistory.map(r => r.id));
+  hasRenderedKinRunsOnce = true;
+
   // Update Pagination Controls
   if (paginationBar) {
     paginationBar.style.display = totalRuns > kinRunsPerPage ? 'flex' : 'none';
     if (paginationInfo) {
-      paginationInfo.textContent = `Page ${kinCurrentPage} of ${totalPages} (${totalRuns} runs)`;
+      paginationInfo.textContent = isMobileUI()
+        ? `${kinCurrentPage} / ${totalPages}`
+        : `Page ${kinCurrentPage} of ${totalPages} (${totalRuns} runs)`;
     }
     if (btnPrev) btnPrev.disabled = (kinCurrentPage <= 1);
     if (btnNext) btnNext.disabled = (kinCurrentPage >= totalPages);
@@ -4105,19 +4415,19 @@ function openKinRunModal(runId) {
   if (statBar) {
     statBar.innerHTML = `
       <div class="kin-stat-item">
-        <span class="kin-stat-key">PITCH PEAK / MIN</span>
+        <span class="kin-stat-key">Pitch peak / min</span>
         <span class="kin-stat-val">${(run.summary.maxPitch >= 0 ? '+' : '') + run.summary.maxPitch.toFixed(1)}° / ${(run.summary.minPitch >= 0 ? '+' : '') + run.summary.minPitch.toFixed(1)}°</span>
       </div>
       <div class="kin-stat-item">
-        <span class="kin-stat-key">ROLL PEAK / MIN</span>
+        <span class="kin-stat-key">Roll peak / min</span>
         <span class="kin-stat-val">${(run.summary.maxRoll >= 0 ? '+' : '') + run.summary.maxRoll.toFixed(1)}° / ${(run.summary.minRoll >= 0 ? '+' : '') + run.summary.minRoll.toFixed(1)}°</span>
       </div>
       <div class="kin-stat-item">
-        <span class="kin-stat-key">AX VERT / AZ LONG</span>
+        <span class="kin-stat-key">Ax vert / Az long</span>
         <span class="kin-stat-val">${(run.summary.maxAx >= 0 ? '+' : '') + run.summary.maxAx.toFixed(2)}g / ${(run.summary.minAz >= 0 ? '+' : '') + run.summary.minAz.toFixed(2)}g</span>
       </div>
       <div class="kin-stat-item">
-        <span class="kin-stat-key">PEAK SPEED</span>
+        <span class="kin-stat-key">Peak speed</span>
         <span class="kin-stat-val">${run.summary.maxSpeed.toFixed(1)} km/h</span>
       </div>
     `;
@@ -4143,6 +4453,7 @@ function openKinRunModal(runId) {
 
   if (modal) {
     modal.classList.remove('hidden');
+    if (window.ChalokUI) window.ChalokUI.lockBodyScroll();
   }
 }
 
@@ -4150,17 +4461,35 @@ function closeKinRunModal() {
   const modal = document.getElementById('kinTableModal');
   if (modal) modal.classList.add('hidden');
   activeModalRunId = null;
+  if (window.ChalokUI) window.ChalokUI.unlockBodyScrollIfNoneOpen();
 }
 
-function deleteKinematicsRun(runId) {
-  if (!confirm("Are you sure you want to delete this recorded test run?")) return;
-  kinRunsHistory = kinRunsHistory.filter(r => r.id !== runId);
-  saveKinematicsRunsToStorage();
-  db.ref('kinematics_runs/' + runId).remove().catch(() => {});
-  if (activeModalRunId === runId) {
-    closeKinRunModal();
+let kinDeleteBusy = false;
+async function deleteKinematicsRun(runId) {
+  if (kinDeleteBusy) return;
+  kinDeleteBusy = true;
+  try {
+    const ok = await uiConfirm({
+      title: 'Delete run?',
+      message: 'Delete this recorded maneuver run permanently?',
+      confirmText: 'Delete run',
+      danger: true
+    });
+    if (!ok) return;
+
+    await db.ref('kinematics_runs/' + runId).remove();
+    kinRunsHistory = kinRunsHistory.filter(r => r.id !== runId);
+    saveKinematicsRunsToStorage();
+    if (activeModalRunId === runId) {
+      closeKinRunModal();
+    }
+    renderKinematicsRuns();
+    uiNotify('Deleted', 'success');
+  } catch (err) {
+    uiNotify('Failed to delete run: ' + err.message, 'error');
+  } finally {
+    kinDeleteBusy = false;
   }
-  renderKinematicsRuns();
 }
 
 function getKinematicRunNumber(run) {
@@ -4193,7 +4522,7 @@ function formatFilenameDateTime(tsMs) {
 function exportSingleRunCSV(runId) {
   const run = kinRunsHistory.find(r => r.id === runId);
   if (!run || !run.samples || run.samples.length === 0) {
-    alert("No data available to export for this run.");
+    uiNotify('No data available to export for this run.', 'error');
     return;
   }
 
@@ -4231,7 +4560,7 @@ function exportSingleRunCSV(runId) {
 
 function exportAllKinematicsCSV() {
   if (kinRunsHistory.length === 0) {
-    alert("No recorded kinematic runs available to export.");
+    uiNotify('No recorded runs to export.', 'error');
     return;
   }
 
@@ -4272,18 +4601,35 @@ function exportAllKinematicsCSV() {
   URL.revokeObjectURL(url);
 }
 
-function clearAllKinematicsRuns() {
+let kinClearAllBusy = false;
+async function clearAllKinematicsRuns() {
+  if (kinClearAllBusy) return;
   if (kinRunsHistory.length === 0) {
-    alert("No runs to clear.");
+    uiNotify('No runs to clear.');
     return;
   }
-  if (!confirm("Are you sure you want to permanently delete ALL recorded test runs? This cannot be undone.")) return;
-  kinRunsHistory = [];
-  closeKinRunModal();
-  saveKinematicsRunsToStorage();
-  db.ref('kinematics_runs').remove().catch(() => {});
-  kinCurrentPage = 1;
-  renderKinematicsRuns();
+  kinClearAllBusy = true;
+  try {
+    const ok = await uiConfirm({
+      title: 'Clear all runs?',
+      message: 'Permanently delete all recorded kinematic test runs? This cannot be undone.',
+      confirmText: 'Clear all runs',
+      danger: true
+    });
+    if (!ok) return;
+
+    await db.ref('kinematics_runs').remove();
+    kinRunsHistory = [];
+    closeKinRunModal();
+    saveKinematicsRunsToStorage();
+    kinCurrentPage = 1;
+    renderKinematicsRuns();
+    uiNotify('Deleted', 'success');
+  } catch (err) {
+    uiNotify('Failed to clear runs: ' + err.message, 'error');
+  } finally {
+    kinClearAllBusy = false;
+  }
 }
 
 // Expose action handlers on window for HTML onclick compatibility

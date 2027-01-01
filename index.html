@@ -2,27 +2,32 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>CHALOK Live GPS Tracker</title>
-  
+
   <!-- Leaflet CSS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  
-  <!-- Custom Modern Charcoal, Obsidian & Material Dark Stylesheet -->
-  <link rel="stylesheet" href="style.css?v=2.7" />
+
+  <!-- Phosphor Icons (Regular, MIT) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.2/src/regular/style.css" />
+
+  <!-- Desktop & Base Design Tokens Stylesheet -->
+  <link rel="stylesheet" href="style.css?v=2.8" />
+
+  <!-- Mobile UI Refresh Stylesheet (<= 767px) -->
+  <link rel="stylesheet" href="mobile.css?v=1.1" />
 </head>
 <body class="gm-theme">
   <div class="app-layout">
-    
+
     <!-- Top Header Bar (Desktop & Mobile Adaptive) -->
     <header class="app-header">
       <div class="header-left">
         <div class="app-logo">
           <span class="logo-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-              <circle cx="12" cy="12" r="9"></circle>
-              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-              <path d="M2 12h20"></path>
+            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18"/>
             </svg>
           </span>
           <div class="brand-text">
@@ -32,82 +37,69 @@
         </div>
 
         <div id="connectionBadge" class="status-pill connecting" title="Firebase RTDB Connection">
-          <span class="pulse-dot"></span>
+          <span class="pulse-dot" aria-hidden="true"></span>
           <span id="connectionText" class="pill-label">Connecting</span>
         </div>
       </div>
 
       <!-- Desktop Nav Tabs (Only visible on Desktop/Tablet >= 768px) -->
-      <nav class="desktop-nav-tabs">
+      <nav class="desktop-nav-tabs" aria-label="Primary navigation">
         <button class="desktop-nav-btn active" data-view="viewRide">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
-            <line x1="8" y1="2" x2="8" y2="18"></line>
-            <line x1="16" y1="6" x2="16" y2="22"></line>
-          </svg>
+          <i class="ph ph-map-trifold" aria-hidden="true"></i>
           <span>Ride Map</span>
         </button>
 
         <button class="desktop-nav-btn" data-view="viewTrips">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="16" y1="13" x2="8" y2="13"></line>
-            <line x1="16" y1="17" x2="8" y2="17"></line>
-          </svg>
+          <i class="ph ph-path" aria-hidden="true"></i>
           <span>Journeys</span>
         </button>
 
         <button class="desktop-nav-btn" data-view="viewTelemetry">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"></circle>
-            <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
-          </svg>
-          <span>Telemetry & Sensors</span>
+          <i class="ph ph-gauge" aria-hidden="true"></i>
+          <span>Sensors</span>
         </button>
 
         <button class="desktop-nav-btn" data-view="viewKinematics">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-          </svg>
+          <i class="ph ph-waveform" aria-hidden="true"></i>
           <span>Motion Lab</span>
         </button>
       </nav>
 
-      <!-- Mode Switcher (Rider / Passenger / Admin) -->
-      <div class="mode-toggle-group">
-        <button id="btnRiderMode" class="mode-tab active" data-mode="rider" title="Driver / Rider Telemetry & Dispatch">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="9"></circle>
-            <circle cx="12" cy="12" r="2"></circle>
-            <line x1="12" y1="3" x2="12" y2="10"></line>
+      <!-- Mode Switcher (Rider / Passenger / Admin) — Exact Appendix A icons -->
+      <div class="mode-toggle-group" role="tablist" aria-label="App role">
+        <span class="mode-seg-thumb mobile-only" id="modeSegThumb" aria-hidden="true"></span>
+        <button id="btnRiderMode" class="mode-tab active" data-mode="rider" role="tab" aria-selected="true" title="Driver / Rider Telemetry & Dispatch">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <circle cx="12" cy="12" r="2"/>
+            <path d="M3 11h7M14 11h7M12 14v7"/>
           </svg>
           <span>Rider</span>
         </button>
-        <button id="btnPassengerMode" class="mode-tab" data-mode="passenger" title="Passenger Profile & Ride Request">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-            <circle cx="12" cy="7" r="4"></circle>
+        <button id="btnPassengerMode" class="mode-tab" data-mode="passenger" role="tab" aria-selected="false" title="Passenger Profile & Ride Request">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="8" r="4"/>
+            <path d="M4 21c1-5 15-5 16 0"/>
           </svg>
           <span>Passenger</span>
         </button>
-        <button id="btnAdminMode" class="mode-tab" data-mode="admin" title="Admin Recording & Lab Controls">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        <button id="btnAdminMode" class="mode-tab" data-mode="admin" role="tab" aria-selected="false" title="Admin Recording & Lab Controls">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6z"/>
           </svg>
           <span>Admin</span>
         </button>
       </div>
     </header>
 
+    <!-- Mobile non-live connection status line (no dot, hidden when Live Connected) -->
+    <div id="mobileConnBanner" class="mobile-conn-banner mobile-only hidden" role="status" aria-live="polite">Connecting</div>
+
     <!-- Floating Mode Switch Notification Toast -->
-    <div id="modeSwitchToast" class="mode-switch-toast hidden">
+    <div id="modeSwitchToast" class="mode-switch-toast hidden" role="status" aria-live="polite">
       <div class="toast-content">
         <span class="toast-icon-wrap" id="modeToastIcon">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-          </svg>
+          <i class="ph ph-shield-check" aria-hidden="true"></i>
         </span>
         <span class="toast-text" id="modeToastText">Admin Mode Activated</span>
       </div>
@@ -115,376 +107,419 @@
 
     <!-- Main Content Viewport -->
     <main class="app-main-viewport">
-      
+
       <!-- ==================================================== -->
       <!-- VIEW 1: LIVE RIDE MAP (Adaptive Desktop & Mobile) -->
       <!-- ==================================================== -->
       <section id="viewRide" class="view-panel active-view">
         <div class="map-wrapper">
           <div id="map" class="leaflet-map-canvas"></div>
-          
-          <!-- Top Floating Ride Pill -->
-          <div class="floating-top-bar">
+
+          <!-- Top Floating Ride Status Chip (Single chip on mobile; dual pills on desktop) -->
+          <div class="floating-top-bar" id="mapStatusChip" role="button" tabindex="0" aria-label="Tracker status and last active time" aria-expanded="false">
             <div id="rideSharingBadge" class="sharing-pill stopped">
-              <span class="status-orb"></span>
+              <span class="status-orb" aria-hidden="true"></span>
               <span id="rideSharingLabel">STANDBY</span>
             </div>
-            
+
+            <span class="status-chip-sep mobile-only" aria-hidden="true">·</span>
+
             <div id="lastRecordedPill" class="recorded-pill">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"></circle>
-                <polyline points="12 6 12 12 16 14"></polyline>
-              </svg>
+              <i class="ph ph-clock desktop-only-icon" aria-hidden="true"></i>
               <span id="lastRecordedText">Waiting for GPS...</span>
             </div>
           </div>
 
-          <!-- Floating Recenter Button -->
-          <button id="btnRecenter" class="floating-recenter-btn" title="Center map on vehicle">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-              <circle cx="12" cy="12" r="3"></circle>
-              <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+          <!-- Full last-active popover shown on mobile when status chip is tapped -->
+          <div id="mapStatusDetail" class="map-status-detail mobile-only hidden" role="status"></div>
+
+          <!-- Floating Recenter Button — Exact Appendix A crosshair SVG -->
+          <button id="btnRecenter" class="floating-recenter-btn" title="Center map on vehicle" aria-label="Recenter on vehicle">
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="7"/>
+              <path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>
             </svg>
             <span>Target Vehicle</span>
           </button>
         </div>
 
-        <!-- Desktop Sidebar / Mobile Bottom Sheet -->
-        <div class="ride-controls-panel">
-          <div class="sheet-grabber-bar"></div>
+        <!-- Desktop Sidebar / Mobile Draggable Bottom Sheet -->
+        <div class="ride-controls-panel" id="rideControlsSheet" data-snap="default">
+          <button type="button" id="rideSheetHandle" class="sheet-grabber-hit" aria-label="Resize panel" aria-expanded="false">
+            <span class="sheet-grabber-bar" aria-hidden="true"></span>
+          </button>
 
-          <!-- Passenger Street-Hail Pairing & Proximity Panel (Only visible in Passenger Mode) -->
-          <div id="passengerRidePanel" class="dispatch-panel hidden">
-            <div class="dispatch-panel-header">
-              <span class="dispatch-bar-title">PASSENGER RIDE PORTAL</span>
-              <span id="passengerQueueBadge" class="dispatch-count-pill">Ready</span>
-            </div>
+          <div class="ride-sheet-scroll" id="rideSheetScroll">
 
-            <!-- State 1: Create Ride Request Form (Device Code + Proximity Anti-Spam) -->
-            <div id="passengerRequestForm" class="dispatch-form-stack">
-              <div class="fare-policy-banner" id="paxFarePolicyBanner">
-                <span class="fare-policy-dot"></span>
-                <span id="paxFarePolicyText">Dhaka Govt Fare: Min ৳20 (≤0.5 km) · 1st km ৳30 · +৳15/km</span>
+            <!-- Passenger Street-Hail Pairing & Proximity Panel (Only visible in Passenger Mode) -->
+            <div id="passengerRidePanel" class="dispatch-panel hidden">
+              <div class="dispatch-panel-header">
+                <span class="dispatch-bar-title">PASSENGER RIDE PORTAL</span>
+                <span id="passengerQueueBadge" class="dispatch-count-pill">Ready</span>
               </div>
 
-              <!-- Proximity Anti-Spam Verification Bar -->
-              <div id="paxProximityBox" class="proximity-guard-box checking">
-                <div class="proximity-head-row">
-                  <span id="paxProximityStatus" class="proximity-status-text">Checking distance to rickshaw...</span>
-                  <button type="button" id="btnRefreshPaxGps" class="btn-prox-refresh" title="Refresh your phone GPS location">Locate Me</button>
+              <!-- Mobile Passenger Stepper (Request -> Waiting -> Riding) -->
+              <ol id="paxRideStepper" class="pax-stepper mobile-only" aria-label="Ride progress">
+                <li class="pax-step active" data-step="request"><span class="pax-step-dot">1</span><span>Request</span></li>
+                <li class="pax-step" data-step="waiting"><span class="pax-step-dot">2</span><span>Waiting</span></li>
+                <li class="pax-step" data-step="riding"><span class="pax-step-dot">3</span><span>Riding</span></li>
+              </ol>
+
+              <!-- State 1: Create Ride Request Form (Device Code + Proximity Anti-Spam) -->
+              <div id="passengerRequestForm" class="dispatch-form-stack">
+                <!-- Proximity Anti-Spam Verification Bar (First on mobile) -->
+                <div id="paxProximityBox" class="proximity-guard-box checking">
+                  <div class="proximity-head-row">
+                    <i class="ph ph-navigation-arrow prox-lead-icon mobile-only" aria-hidden="true"></i>
+                    <span id="paxProximityStatus" class="proximity-status-text">Checking distance to rickshaw...</span>
+                    <button type="button" id="btnRefreshPaxGps" class="btn-prox-refresh" title="Refresh your phone GPS location">Locate me</button>
+                  </div>
+                  <div id="paxProximityMeta" class="proximity-meta-sub">Stand within 50 m of the rickshaw puller to prevent spam requests.</div>
+                  <label id="paxIndoorBypassRow" class="proximity-bypass-row hidden">
+                    <input type="checkbox" id="chkIndoorAgpsBypass">
+                    <span>Indoor A-GPS Test Mode (tracker has no 3D sky lock yet)</span>
+                  </label>
                 </div>
-                <div id="paxProximityMeta" class="proximity-meta-sub">Stand within 50 m of the rickshaw puller to prevent spam requests.</div>
-                <label id="paxIndoorBypassRow" class="proximity-bypass-row hidden">
-                  <input type="checkbox" id="chkIndoorAgpsBypass">
-                  <span>Indoor A-GPS Test Mode (tracker has no 3D sky lock yet)</span>
+
+                <!-- Name & Code (2 columns, 1 below 340px) -->
+                <div class="dispatch-input-row pax-name-code-row">
+                  <div class="field-group">
+                    <label for="paxNameInput" class="field-label mobile-only">Name</label>
+                    <input type="text" id="paxNameInput" class="dispatch-input" placeholder="e.g. Rahim" value="Test Passenger" maxlength="32" autocomplete="off">
+                  </div>
+                  <div class="field-group">
+                    <label for="paxVehicleCodeInput" class="field-label mobile-only">Code</label>
+                    <input type="text" id="paxVehicleCodeInput" class="dispatch-input dispatch-code-input" placeholder="e.g. test" value="test" maxlength="16" autocomplete="off" title="Type rickshaw code shown on device: test">
+                  </div>
+                </div>
+
+                <div class="field-group">
+                  <label for="paxPickupInput" class="field-label mobile-only">Pickup</label>
+                  <input type="text" id="paxPickupInput" class="dispatch-input" placeholder="e.g. Shahid Nagar, Lalbagh" maxlength="60" autocomplete="off">
+                </div>
+
+                <div class="field-group">
+                  <label for="paxDestInput" class="field-label mobile-only">Destination</label>
+                  <input type="text" id="paxDestInput" class="dispatch-input" placeholder="e.g. New Market" maxlength="60" autocomplete="off">
+                </div>
+
+                <!-- Collapsible Fare Rule on Mobile -->
+                <div class="fare-policy-banner" id="paxFarePolicyBanner" role="button" tabindex="0" aria-expanded="false">
+                  <span class="fare-policy-dot" aria-hidden="true"></span>
+                  <span class="fare-policy-compact mobile-only" id="paxFareCompactLabel">Fare from ৳20</span>
+                  <span id="paxFarePolicyText">Dhaka Govt Fare: Min ৳20 (≤0.5 km) · 1st km ৳30 · +৳15/km</span>
+                  <svg class="fare-policy-chevron mobile-only" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M6 9l6 6 6-6"/>
+                  </svg>
+                </div>
+
+                <div id="paxCodeError" class="dispatch-error-text hidden" role="alert">Enter valid sample rickshaw code "test" to send request.</div>
+                <div class="pax-sticky-cta">
+                  <button id="btnPassengerSendRequest" class="btn-gm-primary">
+                    <i class="ph ph-navigation-arrow desktop-only-icon" aria-hidden="true"></i>
+                    <span>Send request</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- State 2: Request Queued (Waiting for Driver Button 1 or App Accept) -->
+              <div id="passengerQueuedBox" class="dispatch-state-box queued hidden">
+                <div class="dispatch-state-head">
+                  <span class="state-pill queued">Request sent</span>
+                  <span id="paxQueuePositionText" class="dispatch-meta-label">Code: TEST</span>
+                </div>
+                <p class="dispatch-state-desc" id="paxQueuedDetails">Waiting for driver to press Button 1 on the tracker (or Accept on app)...</p>
+                <button id="btnPassengerCancelReq" class="btn-gm-ghost dispatch-full-btn">Cancel request</button>
+              </div>
+
+              <!-- State 3: Active Ride (Auto-Tracking & Saving Journey — No OTP Needed) -->
+              <div id="passengerActiveRideBox" class="dispatch-state-box active-ride hidden">
+                <div class="dispatch-state-head">
+                  <span class="state-pill confirmed">Riding</span>
+                  <span id="paxActiveRideFare" class="dispatch-meta-label fare-accent-num">৳20</span>
+                </div>
+                <div class="active-ride-mini-grid">
+                  <div class="mini-ride-stat">
+                    <span>Distance</span>
+                    <strong id="paxActiveRideDist">0.00 km</strong>
+                  </div>
+                  <div class="mini-ride-stat">
+                    <span>Duration</span>
+                    <strong id="paxActiveRideDur">00:00</strong>
+                  </div>
+                </div>
+                <p class="dispatch-state-desc" id="paxActiveRideInfo">Driver accepted your request. Route & Govt metered fare will save automatically to Journeys when completed.</p>
+                <button id="btnPassengerEndRide" class="btn-gm-danger dispatch-full-btn">End and save ride</button>
+              </div>
+            </div>
+
+            <!-- Driver Dispatch Queue Panel (Only visible in Rider Mode) -->
+            <div id="driverDispatchPanel" class="dispatch-panel">
+              <div class="dispatch-panel-header">
+                <span class="dispatch-bar-title">DRIVER RIDE QUEUE (SYNCED WITH DEVICE)</span>
+                <span id="driverQueueCountBadge" class="dispatch-count-pill">0 Queued</span>
+              </div>
+
+              <!-- Active Accepted Ride (Live Journey Recording & Auto-Save) -->
+              <div id="driverActiveRideBox" class="dispatch-state-box active-ride hidden">
+                <div class="dispatch-state-head">
+                  <span class="state-pill confirmed">On ride</span>
+                  <span id="drvActiveFare" class="dispatch-meta-label fare-accent-num">৳20</span>
+                </div>
+                <div class="dispatch-passenger-meta" id="drvActiveMeta">Passenger: --</div>
+                <div class="active-ride-mini-grid">
+                  <div class="mini-ride-stat">
+                    <span>Distance</span>
+                    <strong id="drvActiveRideDist">0.00 km</strong>
+                  </div>
+                  <div class="mini-ride-stat">
+                    <span>Duration</span>
+                    <strong id="drvActiveRideDur">00:00</strong>
+                  </div>
+                </div>
+                <p class="dispatch-state-desc desktop-only-copy">Press Button 2 on the ESP32 device or tap Complete below to finish and save this journey to Journeys.</p>
+                <button id="btnDriverCompleteRide" class="btn-gm-danger dispatch-full-btn">Complete ride</button>
+                <p class="rider-btn2-hint mobile-only">or press Button 2</p>
+              </div>
+
+              <!-- Queued Incoming Requests List (Empty state matches Appendix A) -->
+              <div id="driverQueueList" class="driver-queue-list">
+                <div class="dispatch-empty-note">
+                  <div class="rider-empty-title">No requests</div>
+                  <div class="rider-empty-sub">Riders use code test</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Mobile Admin Sub-Segment Control: Trip | Fare -->
+            <div id="adminSheetTabs" class="admin-sheet-seg mobile-only hidden" role="tablist" aria-label="Admin section">
+              <span class="admin-seg-thumb" id="adminSegThumb" aria-hidden="true"></span>
+              <button type="button" id="btnAdminTabTrip" class="admin-seg-btn active" data-admin-tab="trip" role="tab" aria-selected="true">Trip</button>
+              <button type="button" id="btnAdminTabFare" class="admin-seg-btn" data-admin-tab="fare" role="tab" aria-selected="false">Fare</button>
+            </div>
+
+            <!-- Admin Journey Recording Bar (Only visible in Admin Mode) -->
+            <div id="adminRecordingBar" class="admin-trip-controls hidden">
+              <div class="admin-bar-title">
+                <span>ADMIN TRIP CONTROLLER</span>
+              </div>
+
+              <!-- Warning when device is NOT sharing -->
+              <div id="adminSharingWarning" class="admin-notice-box warning hidden">
+                <i class="ph ph-info desktop-only-icon" aria-hidden="true"></i>
+                <span>Device stopped. Press Button 1 on the tracker.</span>
+              </div>
+
+              <!-- Ready State (Sharing is active, not recording yet) -->
+              <div id="adminReadyBox" class="admin-ready-container">
+                <div class="ready-info">
+                  <span class="ready-dot" aria-hidden="true"></span>
+                  <span class="ready-text">Device validated & broadcasting live GPS</span>
+                </div>
+                <button id="btnStartRecording" class="btn-gm-primary">
+                  <i class="ph ph-play desktop-only-icon" aria-hidden="true"></i>
+                  <span>Start trip recording</span>
+                </button>
+              </div>
+
+              <!-- Active Recording State (Recording in progress) -->
+              <div id="adminRecordingBox" class="admin-recording-active hidden">
+                <div class="recording-badge-row">
+                  <div class="recording-pulse-tag">
+                    <span class="rec-dot" aria-hidden="true"></span>
+                    <span>Recording</span>
+                  </div>
+                  <div id="recordingTimer" class="trip-timer">00:00:00</div>
+                </div>
+
+                <div class="live-trip-stats-grid live-trip-stats-4">
+                  <div class="live-stat-box">
+                    <span class="stat-caption">Distance</span>
+                    <span id="liveTripDist" class="stat-number">0.00 <small>km</small></span>
+                  </div>
+                  <div class="live-stat-box">
+                    <span class="stat-caption">Fare</span>
+                    <span id="liveTripFare" class="stat-number fare-accent-num">৳20</span>
+                  </div>
+                  <div class="live-stat-box">
+                    <span class="stat-caption">Points</span>
+                    <span id="liveTripPoints" class="stat-number">0 <small>pts</small></span>
+                  </div>
+                  <div class="live-stat-box">
+                    <span class="stat-caption">Speed</span>
+                    <span id="liveTripSpeed" class="stat-number">0.0 <small>km/h</small></span>
+                  </div>
+                </div>
+                <div id="liveTripGpsGuardNote" class="gps-guard-note">GPS Guard: Active (3D fix + 45 km/h spike clamp)</div>
+
+                <!-- Optional Small Title for Journey -->
+                <div class="recording-title-row">
+                  <label for="tripTitleInput" class="field-label mobile-only">Journey title</label>
+                  <div class="title-input-wrap">
+                    <i class="ph ph-pencil-simple title-input-icon" aria-hidden="true"></i>
+                    <input type="text" id="tripTitleInput" class="trip-title-input" placeholder="e.g. Office Run, Test Route" maxlength="50" autocomplete="off">
+                  </div>
+                </div>
+
+                <div class="recording-actions">
+                  <button id="btnEndRecording" class="btn-gm-danger">
+                    <i class="ph ph-stop desktop-only-icon" aria-hidden="true"></i>
+                    <span>End and save</span>
+                  </button>
+                  <button id="btnCancelRecording" class="btn-gm-ghost">Discard</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Admin Government Fare Structure Configurator (Only visible in Admin Mode) -->
+            <div id="adminFareConfigPanel" class="admin-fare-panel hidden">
+              <div class="dispatch-panel-header">
+                <span class="dispatch-bar-title">ADMIN FARE STRUCTURE (DHAKA GOVT)</span>
+                <span id="fareConfigStatusPill" class="dispatch-count-pill">Edited</span>
+              </div>
+
+              <div class="fare-config-grid">
+                <label class="fare-field">
+                  <span>Min fare (৳)</span>
+                  <input type="number" inputmode="decimal" id="cfgFareMin" class="dispatch-input" value="20" min="5" max="200" step="1">
+                </label>
+                <label class="fare-field">
+                  <span>Min cutoff (km)</span>
+                  <input type="number" inputmode="decimal" id="cfgFareMinCutoff" class="dispatch-input" value="0.5" min="0.1" max="1.0" step="0.1">
+                </label>
+                <label class="fare-field">
+                  <span>1st km fare (৳)</span>
+                  <input type="number" inputmode="decimal" id="cfgFareFirstKm" class="dispatch-input" value="30" min="10" max="300" step="1">
+                </label>
+                <label class="fare-field">
+                  <span>Extra / km (৳)</span>
+                  <input type="number" inputmode="decimal" id="cfgFareExtraKm" class="dispatch-input" value="15" min="5" max="150" step="1">
                 </label>
               </div>
 
-              <div class="dispatch-input-row">
-                <input type="text" id="paxNameInput" class="dispatch-input" placeholder="Passenger name (e.g. Rahim)" value="Test Passenger" maxlength="32" autocomplete="off">
-                <input type="text" id="paxVehicleCodeInput" class="dispatch-input dispatch-code-input" placeholder="Code: test" value="test" maxlength="16" autocomplete="off" title="Type rickshaw code shown on device: test">
+              <div class="fare-config-grid">
+                <label class="fare-field">
+                  <span>Billing mode</span>
+                  <select id="cfgFareBillingMode" class="dispatch-input">
+                    <option value="proportional_rounded">Pro-Rata (Nearest ৳1)</option>
+                    <option value="step_with_grace">Per-km Step + Grace</option>
+                  </select>
+                </label>
+                <label class="fare-field">
+                  <span>Grace buffer (m)</span>
+                  <input type="number" inputmode="decimal" id="cfgFareGraceMeters" class="dispatch-input" value="100" min="0" max="500" step="10">
+                </label>
               </div>
-              <input type="text" id="paxPickupInput" class="dispatch-input" placeholder="Pickup landmark (e.g. Shahid Nagar, Lalbagh)" maxlength="60" autocomplete="off">
-              <input type="text" id="paxDestInput" class="dispatch-input" placeholder="Destination (confirmed verbally with driver)" maxlength="60" autocomplete="off">
-              <div id="paxCodeError" class="dispatch-error-text hidden">Enter valid sample rickshaw code "test" to send request.</div>
-              <button id="btnPassengerSendRequest" class="btn-gm-primary">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <line x1="22" y1="2" x2="11" y2="13"></line>
-                  <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+
+              <div id="cfgFarePreviewStrip" class="fare-preview-strip">
+                <!-- Live preview populated dynamically -->
+              </div>
+
+              <div class="fare-config-actions">
+                <button id="btnSaveFareConfig" class="btn-gm-primary">Save pricing</button>
+                <button id="btnResetFareConfig" class="btn-gm-ghost">Reset</button>
+              </div>
+            </div>
+
+            <!-- Primary Live Metrics Grid (Desktop: cards; Mobile: Appendix A instrument strip + disclosure) -->
+            <div class="gm-metrics-grid" id="rideInstrumentStrip">
+              <!-- Speed -->
+              <div class="gm-metric-card accent-card strip-col-speed">
+                <div class="metric-top-label">
+                  <span>VEHICLE SPEED</span>
+                  <span class="pill-calc">LIVE CALC</span>
+                </div>
+                <div class="metric-hero-val">
+                  <span id="speedVal">0.0</span>
+                  <span class="unit">km/h</span>
+                </div>
+                <div class="metric-hint" id="speedStatus">Stationary</div>
+              </div>
+
+              <!-- Satellites -->
+              <div class="gm-metric-card strip-col-sats">
+                <div class="metric-top-label">SATELLITES</div>
+                <div class="metric-hero-val">
+                  <span id="satsVal">0</span>
+                  <span class="unit">sats</span>
+                </div>
+                <div class="metric-hint" id="gpsFixStatus">A-GPS</div>
+              </div>
+
+              <!-- Vehicle Tilt -->
+              <div class="gm-metric-card strip-col-tilt">
+                <div class="metric-top-label">VEHICLE TILT</div>
+                <div class="metric-hero-val">
+                  <span id="tiltVal">0.0</span><span class="unit">°</span>
+                </div>
+                <div class="metric-hint desktop-tilt-sub" id="tiltSubtext">Roll: 0.0° | Pitch: 0.0°</div>
+                <div class="metric-hint mobile-only mobile-tilt-label">Tilt</div>
+              </div>
+
+              <!-- Mobile Disclosure Trigger ("Sensors and position" + exact Appendix A chevron SVG) -->
+              <button type="button" id="btnToggleSensorsDisclosure" class="sensors-disclosure-btn mobile-only" aria-expanded="false" aria-controls="rideSensorsDisclosureBody">
+                <span>Sensors and position</span>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 9l6 6 6-6"/>
                 </svg>
-                <span>Send Request to Rickshaw (App + Device)</span>
               </button>
-            </div>
 
-            <!-- State 2: Request Queued (Waiting for Driver Button 1 or App Accept) -->
-            <div id="passengerQueuedBox" class="dispatch-state-box queued hidden">
-              <div class="dispatch-state-head">
-                <span class="state-pill queued">REQUEST SENT</span>
-                <span id="paxQueuePositionText" class="dispatch-meta-label">Code: TEST</span>
-              </div>
-              <p class="dispatch-state-desc" id="paxQueuedDetails">Waiting for driver to press Button 1 on the tracker (or Accept on app)...</p>
-              <button id="btnPassengerCancelReq" class="btn-gm-ghost dispatch-full-btn">Cancel Request</button>
-            </div>
-
-            <!-- State 3: Active Ride (Auto-Tracking & Saving Journey — No OTP Needed) -->
-            <div id="passengerActiveRideBox" class="dispatch-state-box active-ride hidden">
-              <div class="dispatch-state-head">
-                <span class="state-pill confirmed">RIDE ACTIVE — RECORDING</span>
-                <span id="paxActiveRideFare" class="dispatch-meta-label fare-accent-num">৳20</span>
-              </div>
-              <div class="active-ride-mini-grid">
-                <div class="mini-ride-stat">
-                  <span>Distance</span>
-                  <strong id="paxActiveRideDist">0.00 km</strong>
+              <!-- Collapsible Sensor & Coordinate Details on Mobile (display:contents on desktop) -->
+              <div id="rideSensorsDisclosureBody" class="sensors-disclosure-body">
+                <!-- Mobile Roll / Pitch mirror row -->
+                <div class="disclosure-kv-row mobile-only">
+                  <span class="disclosure-key">Attitude</span>
+                  <span id="mobileAttitudeVal" class="disclosure-val">Roll 0.0° · Pitch 0.0°</span>
                 </div>
-                <div class="mini-ride-stat">
-                  <span>Duration</span>
-                  <strong id="paxActiveRideDur">00:00</strong>
-                </div>
-              </div>
-              <p class="dispatch-state-desc" id="paxActiveRideInfo">Driver accepted your request. Route & Govt metered fare will save automatically to Journeys when completed.</p>
-              <button id="btnPassengerEndRide" class="btn-gm-danger dispatch-full-btn">End & Save Ride</button>
-            </div>
-          </div>
 
-          <!-- Driver Dispatch Queue Panel (Only visible in Rider Mode — Optional for Smartphone Drivers) -->
-          <div id="driverDispatchPanel" class="dispatch-panel">
-            <div class="dispatch-panel-header">
-              <span class="dispatch-bar-title">DRIVER RIDE QUEUE (SYNCED WITH DEVICE)</span>
-              <span id="driverQueueCountBadge" class="dispatch-count-pill">0 Queued</span>
-            </div>
-
-            <!-- Active Accepted Ride (Live Journey Recording & Auto-Save) -->
-            <div id="driverActiveRideBox" class="dispatch-state-box active-ride hidden">
-              <div class="dispatch-state-head">
-                <span class="state-pill confirmed">ON RIDE — AUTO RECORDING</span>
-                <span id="drvActiveFare" class="dispatch-meta-label fare-accent-num">৳20</span>
-              </div>
-              <div class="dispatch-passenger-meta" id="drvActiveMeta">Passenger: --</div>
-              <div class="active-ride-mini-grid">
-                <div class="mini-ride-stat">
-                  <span>Distance</span>
-                  <strong id="drvActiveRideDist">0.00 km</strong>
-                </div>
-                <div class="mini-ride-stat">
-                  <span>Duration</span>
-                  <strong id="drvActiveRideDur">00:00</strong>
-                </div>
-              </div>
-              <p class="dispatch-state-desc">Press Button 2 on the ESP32 device or tap Complete below to finish and save this journey to Journeys.</p>
-              <button id="btnDriverCompleteRide" class="btn-gm-danger dispatch-full-btn">Complete & Save Ride</button>
-            </div>
-
-            <!-- Queued Incoming Requests List -->
-            <div id="driverQueueList" class="driver-queue-list">
-              <div class="dispatch-empty-note">No ride requests in queue. Nearby passenger enters code "test" to ping this tracker.</div>
-            </div>
-          </div>
-          
-          <!-- Admin Journey Recording Bar (Only visible in Admin Mode) -->
-          <div id="adminRecordingBar" class="admin-trip-controls hidden">
-            <div class="admin-bar-title">
-              <span>ADMIN TRIP CONTROLLER</span>
-            </div>
-
-            <!-- Warning when device is NOT sharing -->
-            <div id="adminSharingWarning" class="admin-notice-box warning hidden">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="12" y1="8" x2="12" y2="12"></line>
-                <line x1="12" y1="16" x2="12.01" y2="16"></line>
-              </svg>
-              <span>Device is STOPPED. Start sharing on ESP32 (Button 1) to enable trip recording.</span>
-            </div>
-
-            <!-- Ready State (Sharing is active, not recording yet) -->
-            <div id="adminReadyBox" class="admin-ready-container">
-              <div class="ready-info">
-                <span class="ready-dot"></span>
-                <span class="ready-text">Device validated & broadcasting live GPS</span>
-              </div>
-              <button id="btnStartRecording" class="btn-gm-primary">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                </svg>
-                <span>Start Trip Recording</span>
-              </button>
-            </div>
-
-            <!-- Active Recording State (Recording in progress) -->
-            <div id="adminRecordingBox" class="admin-recording-active hidden">
-              <div class="recording-badge-row">
-                <div class="recording-pulse-tag">
-                  <span class="rec-dot"></span>
-                  <span>RECORDING ACTIVE</span>
-                </div>
-                <div id="recordingTimer" class="trip-timer">00:00:00</div>
-              </div>
-
-              <div class="live-trip-stats-grid live-trip-stats-4">
-                <div class="live-stat-box">
-                  <span class="stat-caption">Distance</span>
-                  <span id="liveTripDist" class="stat-number">0.00 <small>km</small></span>
-                </div>
-                <div class="live-stat-box">
-                  <span class="stat-caption">Meter Fare</span>
-                  <span id="liveTripFare" class="stat-number fare-accent-num">৳20</span>
-                </div>
-                <div class="live-stat-box">
-                  <span class="stat-caption">Recorded</span>
-                  <span id="liveTripPoints" class="stat-number">0 <small>pts</small></span>
-                </div>
-                <div class="live-stat-box">
-                  <span class="stat-caption">Speed</span>
-                  <span id="liveTripSpeed" class="stat-number">0.0 <small>km/h</small></span>
-                </div>
-              </div>
-              <div id="liveTripGpsGuardNote" class="gps-guard-note">GPS Guard: Active (3D fix + 45 km/h spike clamp)</div>
-
-              <!-- Optional Small Title for Journey -->
-              <div class="recording-title-row">
-                <div class="title-input-wrap">
-                  <svg class="title-input-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-                  </svg>
-                  <input type="text" id="tripTitleInput" class="trip-title-input" placeholder="Name this journey (e.g. Office Run, Test Route)..." maxlength="50" autocomplete="off">
-                </div>
-              </div>
-
-              <div class="recording-actions">
-                <button id="btnEndRecording" class="btn-gm-danger">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="6" y="6" width="12" height="12"></rect>
-                  </svg>
-                  <span>End & Save Journey</span>
-                </button>
-                <button id="btnCancelRecording" class="btn-gm-ghost">Discard</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Admin Government Fare Structure Configurator (Only visible in Admin Mode) -->
-          <div id="adminFareConfigPanel" class="admin-fare-panel hidden">
-            <div class="dispatch-panel-header">
-              <span class="dispatch-bar-title">ADMIN FARE STRUCTURE (DHAKA GOVT)</span>
-              <span id="fareConfigStatusPill" class="dispatch-count-pill">Dec 2026 Default</span>
-            </div>
-
-            <div class="fare-config-grid">
-              <label class="fare-field">
-                <span>Min Fare (৳)</span>
-                <input type="number" id="cfgFareMin" class="dispatch-input" value="20" min="5" max="200" step="1">
-              </label>
-              <label class="fare-field">
-                <span>Min Cutoff (km)</span>
-                <input type="number" id="cfgFareMinCutoff" class="dispatch-input" value="0.5" min="0.1" max="1.0" step="0.1">
-              </label>
-              <label class="fare-field">
-                <span>1st km Fare (৳)</span>
-                <input type="number" id="cfgFareFirstKm" class="dispatch-input" value="30" min="10" max="300" step="1">
-              </label>
-              <label class="fare-field">
-                <span>Extra / km (৳)</span>
-                <input type="number" id="cfgFareExtraKm" class="dispatch-input" value="15" min="5" max="150" step="1">
-              </label>
-            </div>
-
-            <div class="fare-config-grid">
-              <label class="fare-field">
-                <span>Boundary Billing Mode</span>
-                <select id="cfgFareBillingMode" class="dispatch-input">
-                  <option value="proportional_rounded">Pro-Rata (Nearest ৳1)</option>
-                  <option value="step_with_grace">Per-km Step + Grace</option>
-                </select>
-              </label>
-              <label class="fare-field">
-                <span>Grace Buffer (m)</span>
-                <input type="number" id="cfgFareGraceMeters" class="dispatch-input" value="100" min="0" max="500" step="10">
-              </label>
-            </div>
-
-            <div id="cfgFarePreviewStrip" class="fare-preview-strip">
-              <!-- Live preview chips populated dynamically -->
-            </div>
-
-            <div class="fare-config-actions">
-              <button id="btnSaveFareConfig" class="btn-gm-primary">Save Pricing Rules</button>
-              <button id="btnResetFareConfig" class="btn-gm-ghost">Reset Default</button>
-            </div>
-          </div>
-
-          <!-- Primary Live Metrics Grid -->
-          <div class="gm-metrics-grid">
-            <!-- Speed Card (Calculated from movement) -->
-            <div class="gm-metric-card accent-card">
-              <div class="metric-top-label">
-                <span>VEHICLE SPEED</span>
-                <span class="pill-calc">LIVE CALC</span>
-              </div>
-              <div class="metric-hero-val">
-                <span id="speedVal">0.0</span>
-                <span class="unit">km/h</span>
-              </div>
-              <div class="metric-hint" id="speedStatus">Stationary</div>
-            </div>
-
-            <!-- Satellites Card -->
-            <div class="gm-metric-card">
-              <div class="metric-top-label">SATELLITES</div>
-              <div class="metric-hero-val">
-                <span id="satsVal">0</span>
-                <span class="unit">sats</span>
-              </div>
-              <div class="metric-hint" id="gpsFixStatus">Waiting Fix</div>
-            </div>
-
-            <!-- Vehicle Tilt Degree Card -->
-            <div class="gm-metric-card">
-              <div class="metric-top-label">VEHICLE TILT</div>
-              <div class="metric-hero-val">
-                <span id="tiltVal">0.0</span>
-                <span class="unit">°</span>
-              </div>
-              <div class="metric-hint" id="tiltSubtext">Roll: 0.0° | Pitch: 0.0°</div>
-            </div>
-
-            <!-- Live MPU Accel Card (X, Y, Z in g) -->
-            <div class="gm-metric-card full-span">
-              <div class="metric-top-label">3-AXIS ACCELERATION (MPU6050)</div>
-              <div class="accel-chips-row">
-                <div class="accel-chip">
-                  <span class="chip-axis">X</span>
-                  <span id="accelX" class="chip-val">+0.00 g</span>
-                </div>
-                <div class="accel-chip">
-                  <span class="chip-axis">Y</span>
-                  <span id="accelY" class="chip-val">+0.00 g</span>
-                </div>
-                <div class="accel-chip">
-                  <span class="chip-axis">Z</span>
-                  <span id="accelZ" class="chip-val">+0.00 g</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Live GPS Coordinates Card (Latitude & Longitude) -->
-            <div class="gm-metric-card full-span coords-card">
-              <div class="metric-top-label">
-                <div class="metric-label-with-icon">
-                  <svg class="metric-svg-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"/>
-                    <circle cx="12" cy="10" r="2.5"/>
-                  </svg>
-                  <span>GPS COORDINATES</span>
-                </div>
-                <span class="pill-calc" id="coordsSourcePill">GPS</span>
-              </div>
-              <div class="coords-chips-row">
-                <div class="coord-chip">
-                  <div class="coord-meta">
-                    <svg class="coord-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-                      <circle cx="12" cy="12" r="9"/>
-                      <line x1="3" y1="12" x2="21" y2="12"/>
-                    </svg>
-                    <span class="chip-axis">LAT</span>
+                <!-- Live MPU Accel Card (X, Y, Z in g) -->
+                <div class="gm-metric-card full-span accel-card">
+                  <div class="metric-top-label">3-AXIS ACCELERATION (MPU6050)</div>
+                  <div class="accel-chips-row">
+                    <div class="accel-chip">
+                      <span class="chip-axis">X</span>
+                      <span id="accelX" class="chip-val">+0.00 g</span>
+                    </div>
+                    <div class="accel-chip">
+                      <span class="chip-axis">Y</span>
+                      <span id="accelY" class="chip-val">+0.00 g</span>
+                    </div>
+                    <div class="accel-chip">
+                      <span class="chip-axis">Z</span>
+                      <span id="accelZ" class="chip-val">+0.00 g</span>
+                    </div>
                   </div>
-                  <span id="coordLatVal" class="chip-val">23.718382°</span>
                 </div>
-                <div class="coord-chip">
-                  <div class="coord-meta">
-                    <svg class="coord-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-                      <circle cx="12" cy="12" r="9"/>
-                      <path d="M12 3a14 14 0 0 1 3.5 9 14 14 0 0 1-3.5 9 14 14 0 0 1-3.5-9 14 14 0 0 1 3.5-9z"/>
-                    </svg>
-                    <span class="chip-axis">LNG</span>
+
+                <!-- Live GPS Coordinates Card (Latitude & Longitude — tap to copy on mobile) -->
+                <div class="gm-metric-card full-span coords-card" id="rideCoordsCopyArea" role="button" tabindex="0" title="Tap to copy coordinates">
+                  <div class="metric-top-label">
+                    <div class="metric-label-with-icon">
+                      <i class="ph ph-map-pin metric-svg-icon" aria-hidden="true"></i>
+                      <span>GPS COORDINATES</span>
+                    </div>
+                    <span class="pill-calc" id="coordsSourcePill">GPS</span>
                   </div>
-                  <span id="coordLngVal" class="chip-val">90.384001°</span>
+                  <div class="coords-chips-row">
+                    <div class="coord-chip">
+                      <div class="coord-meta">
+                        <span class="chip-axis">Latitude</span>
+                      </div>
+                      <span id="coordLatVal" class="chip-val">23.718382°</span>
+                    </div>
+                    <div class="coord-chip">
+                      <div class="coord-meta">
+                        <span class="chip-axis">Longitude</span>
+                      </div>
+                      <span id="coordLngVal" class="chip-val">90.384001°</span>
+                    </div>
+                  </div>
+                  <div class="coords-copy-hint mobile-only">Tap coordinates to copy</div>
                 </div>
               </div>
             </div>
-          </div>
 
+          </div>
         </div>
       </section>
 
@@ -493,7 +528,7 @@
       <!-- ==================================================== -->
       <section id="viewTrips" class="view-panel">
         <div class="trips-container">
-          
+
           <div class="trips-page-header">
             <div class="header-titles">
               <h2>Journeys</h2>
@@ -501,11 +536,11 @@
             </div>
             <div class="header-actions">
               <button id="btnClearAllHistory" class="btn-clear-history" title="Purge history records from database">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="3 6 5 6 21 6"></polyline>
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                </svg>
+                <i class="ph ph-trash" aria-hidden="true"></i>
                 <span>Clear History</span>
+              </button>
+              <button type="button" id="btnTripsOverflow" class="icon-overflow-btn mobile-only" aria-label="Journeys options">
+                <i class="ph ph-dots-three-vertical" aria-hidden="true"></i>
               </button>
             </div>
           </div>
@@ -513,58 +548,47 @@
           <!-- Trips Search & Minimal Sort Toolbar -->
           <div class="trips-toolbar">
             <div class="trips-search-box">
-              <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="11" cy="11" r="8"></circle>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-              </svg>
-              <input type="text" id="tripsSearchInput" class="trips-search-input" placeholder="Search journeys by title, #number, address, date..." autocomplete="off">
-              <button id="btnTripsClearSearch" class="btn-clear-search hidden" title="Clear search">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                  <line x1="18" y1="6" x2="6" y2="18"></line>
-                  <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
+              <i class="ph ph-magnifying-glass search-icon" aria-hidden="true"></i>
+              <input type="text" id="tripsSearchInput" class="trips-search-input" placeholder="Search journeys" autocomplete="off">
+              <button id="btnTripsClearSearch" class="btn-clear-search hidden" aria-label="Clear search" title="Clear search">
+                <i class="ph ph-x" aria-hidden="true"></i>
               </button>
             </div>
 
             <div class="trips-sort-box">
-              <button id="btnTripsSortToggle" class="btn-sort-toggle" title="Filter order: Latest / Oldest">
-                <svg class="sort-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M7 16V4m0 0L3 8m4-4l4 4m6 4v12m0 0l4-4m-4 4l-4-4"/>
-                </svg>
+              <button id="btnTripsSortToggle" class="btn-sort-toggle" title="Filter order: Latest / Oldest" aria-label="Toggle sort order">
+                <i class="ph ph-arrows-down-up sort-icon" aria-hidden="true"></i>
                 <span id="tripsSortLabel">Latest</span>
               </button>
             </div>
           </div>
 
-          <!-- Trip List View (Desktop Multi-Column Grid) -->
+          <!-- Trip List View -->
           <div id="tripsList" class="trips-list">
             <div class="empty-trips-state">
-              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                <circle cx="12" cy="12" r="10"></circle>
-                <polyline points="12 6 12 12 16 14"></polyline>
-              </svg>
-              <h4>No Recorded Journeys Yet</h4>
-              <p>When Admin records a journey during live sharing, it will appear here with distance and route plottings.</p>
+              <i class="ph ph-path" style="font-size: 40px;" aria-hidden="true"></i>
+              <h4>No journeys yet</h4>
+              <p>No journeys yet. Recorded trips appear here.</p>
             </div>
           </div>
 
           <!-- Trips Pagination Controls -->
           <div id="tripsPaginationBar" class="trips-pagination-bar" style="display: none;">
-            <button id="btnTripsPrevPage" class="btn-pagination" disabled>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            <button id="btnTripsPrevPage" class="btn-pagination" aria-label="Previous page" disabled>
+              <i class="ph ph-caret-left" aria-hidden="true"></i>
               <span>Previous</span>
             </button>
-            <span id="tripsPaginationInfo" class="pagination-info">Page 1 of 1</span>
-            <button id="btnTripsNextPage" class="btn-pagination" disabled>
+            <span id="tripsPaginationInfo" class="pagination-info">1 / 1</span>
+            <button id="btnTripsNextPage" class="btn-pagination" aria-label="Next page" disabled>
               <span>Next</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              <i class="ph ph-caret-right" aria-hidden="true"></i>
             </button>
           </div>
 
         </div>
 
-        <!-- Focused Trip Modal (Fraction rectangle bounding box only - Uber Style) -->
-        <div id="tripModal" class="trip-modal hidden">
+        <!-- Focused Trip Modal -->
+        <div id="tripModal" class="trip-modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTripTitle">
           <div class="modal-backdrop"></div>
           <div class="modal-card">
             <div class="modal-header">
@@ -572,26 +596,31 @@
                 <span class="modal-sub">TRIP SUMMARY & BOUNDS</span>
                 <h3 id="modalTripTitle">Trip Details</h3>
               </div>
-              <button id="btnCloseModal" class="btn-close-modal" aria-label="Close">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <line x1="18" y1="6" x2="6" y2="18"></line>
-                  <line x1="6" y1="6" x2="18" y2="18"></line>
-                </svg>
-              </button>
+              <div class="trip-modal-head-actions">
+                <button type="button" id="btnModalEditTrip" class="btn-close-modal mobile-only" aria-label="Edit journey title">
+                  <i class="ph ph-pencil-simple" aria-hidden="true"></i>
+                </button>
+                <button type="button" id="btnModalDeleteTrip" class="btn-close-modal mobile-only danger" aria-label="Delete journey">
+                  <i class="ph ph-trash" aria-hidden="true"></i>
+                </button>
+                <button id="btnCloseModal" class="btn-close-modal" aria-label="Close">
+                  <i class="ph ph-x" aria-hidden="true"></i>
+                </button>
+              </div>
             </div>
 
-            <!-- Route Header Banner (Uber style) -->
+            <!-- Route Header Banner -->
             <div class="modal-route-banner">
               <div class="banner-route-flow">
                 <div class="banner-point">
-                  <span class="banner-dot start"></span>
+                  <span class="banner-dot start" aria-hidden="true"></span>
                   <div class="banner-text">
                     <span id="modalOriginText" class="b-address">Lalbagh Fort, Old Dhaka</span>
-                    <span class="b-caption">Pickup point</span>
+                    <span class="b-caption">Pickup</span>
                   </div>
                 </div>
                 <div class="banner-point">
-                  <span class="banner-dot end"></span>
+                  <span class="banner-dot end" aria-hidden="true"></span>
                   <div class="banner-text">
                     <span id="modalDestText" class="b-address">New Market, Mirpur Rd</span>
                     <span class="b-caption">Destination</span>
@@ -604,24 +633,21 @@
                   <span id="modalDistance" class="b-val">0.00 km</span>
                 </div>
                 <div class="banner-meta">
-                  <span class="b-label">Payment</span>
+                  <span class="b-label">Fare</span>
                   <span id="modalFareVal" class="b-val fare-accent">৳20</span>
                 </div>
               </div>
             </div>
 
-            <!-- Focused Map (Fraction rectangle bounding box only) -->
+            <!-- Focused Map -->
             <div class="modal-map-viewport">
               <div id="modalMap" class="modal-map-canvas"></div>
             </div>
 
-            <!-- Vehicle & Driver Card (Uber style) -->
+            <!-- Vehicle & Driver Card -->
             <div class="modal-driver-card">
               <div class="driver-avatar-box">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-                  <circle cx="12" cy="7" r="4"></circle>
-                </svg>
+                <i class="ph ph-user" aria-hidden="true"></i>
               </div>
               <div class="driver-details">
                 <div class="driver-name-row">
@@ -631,7 +657,7 @@
                 <span class="d-vehicle">CHALOK Electric Rickshaw • DHA-HA-11-2041</span>
               </div>
               <div class="driver-rating">
-                <span class="star">★</span>
+                <span class="star" aria-hidden="true">★</span>
                 <span>5.0</span>
               </div>
             </div>
@@ -643,11 +669,11 @@
                 <span id="modalDuration" class="m-val">0 min</span>
               </div>
               <div class="modal-stat">
-                <span class="m-label">Total Points</span>
+                <span class="m-label">Points</span>
                 <span id="modalPointsCount" class="m-val">0 pts</span>
               </div>
               <div class="modal-stat">
-                <span class="m-label">Avg Speed</span>
+                <span class="m-label">Avg speed</span>
                 <span id="modalAvgSpeed" class="m-val">0.0 km/h</span>
               </div>
               <div class="modal-stat">
@@ -664,46 +690,49 @@
       </section>
 
       <!-- ==================================================== -->
-      <!-- VIEW 3: TELEMETRY & MPU SENSORS -->
+      <!-- VIEW 3: SENSORS (TELEMETRY & MPU SENSORS) -->
       <!-- ==================================================== -->
       <section id="viewTelemetry" class="view-panel">
         <div class="telemetry-page-container">
           <div class="telem-header">
-            <h2>Live Telemetry & IMU</h2>
+            <h2>Sensors</h2>
             <p>Real-time vehicle dynamics and MPU6050 6-DoF sensor feed</p>
           </div>
 
           <div class="telem-sections-grid">
             <!-- 3D Acceleration Section -->
             <div class="telem-card">
-              <h3>Acceleration G-Force</h3>
+              <h3>Acceleration</h3>
               <div class="g-meter-group">
                 <div class="meter-row">
                   <div class="meter-info">
-                    <span class="axis-tag">Axis X</span>
+                    <span class="axis-tag">X</span>
                     <span id="telemAxVal" class="meter-val">+0.00 g</span>
                   </div>
                   <div class="meter-track">
+                    <span class="meter-zero-line" aria-hidden="true"></span>
                     <div id="barAx" class="meter-fill" style="width: 50%;"></div>
                   </div>
                 </div>
 
                 <div class="meter-row">
                   <div class="meter-info">
-                    <span class="axis-tag">Axis Y</span>
+                    <span class="axis-tag">Y</span>
                     <span id="telemAyVal" class="meter-val">+0.00 g</span>
                   </div>
                   <div class="meter-track">
+                    <span class="meter-zero-line" aria-hidden="true"></span>
                     <div id="barAy" class="meter-fill" style="width: 50%;"></div>
                   </div>
                 </div>
 
                 <div class="meter-row">
                   <div class="meter-info">
-                    <span class="axis-tag">Axis Z</span>
+                    <span class="axis-tag">Z</span>
                     <span id="telemAzVal" class="meter-val">+1.00 g</span>
                   </div>
                   <div class="meter-track">
+                    <span class="meter-zero-line" aria-hidden="true"></span>
                     <div id="barAz" class="meter-fill" style="width: 75%;"></div>
                   </div>
                 </div>
@@ -712,18 +741,18 @@
 
             <!-- Orientation & Tilt Angles -->
             <div class="telem-card">
-              <h3>Attitude & Tilt Angles</h3>
+              <h3>Orientation</h3>
               <div class="angles-grid">
                 <div class="angle-box">
-                  <span class="angle-label">Total Tilt</span>
+                  <span class="angle-label">Tilt</span>
                   <span id="telemTilt" class="angle-number">0.0°</span>
                 </div>
                 <div class="angle-box">
-                  <span class="angle-label">Roll (X)</span>
+                  <span class="angle-label">Roll</span>
                   <span id="telemRoll" class="angle-number">0.0°</span>
                 </div>
                 <div class="angle-box">
-                  <span class="angle-label">Pitch (Y)</span>
+                  <span class="angle-label">Pitch</span>
                   <span id="telemPitch" class="angle-number">0.0°</span>
                 </div>
               </div>
@@ -731,14 +760,14 @@
 
             <!-- System Diagnostics -->
             <div class="telem-card">
-              <h3>Telemetry Metadata</h3>
+              <h3>Position & link</h3>
               <div class="diagnostics-list">
                 <div class="diag-row">
-                  <span class="diag-key">Last Recorded</span>
+                  <span class="diag-key">Last seen</span>
                   <span id="telemLastRec" class="diag-val">Waiting...</span>
                 </div>
                 <div class="diag-row">
-                  <span class="diag-key">GPS Satellites</span>
+                  <span class="diag-key">Satellites</span>
                   <span id="telemSats" class="diag-val">0 satellites</span>
                 </div>
                 <div class="diag-row">
@@ -750,7 +779,7 @@
                   <span id="telemLng" class="diag-val">--</span>
                 </div>
                 <div class="diag-row">
-                  <span class="diag-key">Calculated Speed</span>
+                  <span class="diag-key">Speed</span>
                   <span id="telemSpeed" class="diag-val">0.0 km/h</span>
                 </div>
               </div>
@@ -764,39 +793,49 @@
       <!-- ==================================================== -->
       <section id="viewKinematics" class="view-panel">
         <div class="kinematics-container">
-          
+
           <!-- Page Header -->
           <div class="kin-header">
             <div class="kin-titles">
               <div class="kin-badge-row">
                 <span class="pill-calc">CHALOK LAB</span>
-                <span id="kinDeviceLinkBadge" class="link-status-badge active">Device Connected</span>
+                <span id="kinDeviceLinkBadge" class="link-status-badge active">Live</span>
               </div>
-              <h2>Kinematic Motion Lab & Data Logger</h2>
+              <div class="kin-title-inline">
+                <h2>Motion Lab</h2>
+                <span id="kinMobileLinkState" class="kin-mobile-link-state mobile-only">Standby</span>
+              </div>
               <p>Capture real-time 6-DoF sensor runs, validate threshold triggers, and log time-series data for thesis ML classification.</p>
             </div>
             <div class="kin-global-actions">
               <button id="btnExportAllKinematics" class="btn-kin-secondary" title="Export all recorded runs as CSV">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                  <polyline points="7 10 12 15 17 10"></polyline>
-                  <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
+                <i class="ph ph-download-simple" aria-hidden="true"></i>
                 <span>Export CSV</span>
               </button>
               <button id="btnClearAllKinematics" class="btn-kin-danger" title="Delete all recorded runs">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="3 6 5 6 21 6"></polyline>
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                </svg>
+                <i class="ph ph-trash" aria-hidden="true"></i>
                 <span>Clear All</span>
+              </button>
+              <button type="button" id="btnKinOverflow" class="icon-overflow-btn mobile-only" aria-label="Motion Lab options">
+                <i class="ph ph-dots-three-vertical" aria-hidden="true"></i>
               </button>
             </div>
           </div>
 
-          <!-- Maneuver Selector: Mobile Dropdown & Desktop Switcher Pills -->
+          <!-- Maneuver Selector: Mobile Picker Button + Hidden Select & Desktop Switcher Pills -->
           <div class="kin-selector-wrapper">
-            <!-- Mobile Select Dropdown (visible on screens < 768px) -->
+            <!-- Mobile Maneuver Picker Button (opens 2x4 grid sheet, drives #kinMobileSelect) -->
+            <button type="button" id="btnKinManeuverPicker" class="kin-maneuver-picker-btn mobile-only" aria-haspopup="dialog" aria-expanded="false">
+              <span class="kin-picker-left">
+                <i id="kinPickerIcon" class="ph ph-barricade" aria-hidden="true"></i>
+                <span id="kinPickerName">Speed Breaker</span>
+              </span>
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 9l6 6 6-6"/>
+              </svg>
+            </button>
+
+            <!-- Native Select kept in DOM for JS binding -->
             <div class="kin-mobile-select-wrap">
               <label for="kinMobileSelect" class="kin-mobile-select-label">Select Maneuver:</label>
               <div class="kin-select-box">
@@ -810,9 +849,7 @@
                   <option value="hard_brake">Hard Braking</option>
                   <option value="overspeeding">Overspeeding</option>
                 </select>
-                <svg class="kin-select-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
+                <i class="ph ph-caret-down kin-select-chevron" aria-hidden="true"></i>
               </div>
             </div>
 
@@ -820,35 +857,35 @@
             <div class="kin-categories-scroll">
               <div class="kin-categories-nav">
                 <button class="kin-cat-btn active" data-maneuver="speed_breaker">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12c3-6 6-6 9 0s6 6 9 0"/></svg>
+                  <i class="ph ph-barricade" aria-hidden="true"></i>
                   <span>Speed Breaker</span>
                 </button>
                 <button class="kin-cat-btn" data-maneuver="pothole">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m8 12 4 4 4-4"/></svg>
+                  <i class="ph ph-arrow-line-down" aria-hidden="true"></i>
                   <span>Pothole / Dip</span>
                 </button>
                 <button class="kin-cat-btn" data-maneuver="forward">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                  <i class="ph ph-arrow-up" aria-hidden="true"></i>
                   <span>Forward Move</span>
                 </button>
                 <button class="kin-cat-btn" data-maneuver="backward">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+                  <i class="ph ph-arrow-down" aria-hidden="true"></i>
                   <span>Backward Move</span>
                 </button>
                 <button class="kin-cat-btn" data-maneuver="right_turn">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="10 9 15 4 20 9"/><path d="M4 20h7a4 4 0 0 0 4-4V4"/></svg>
+                  <i class="ph ph-arrow-bend-up-right" aria-hidden="true"></i>
                   <span>Right Turn</span>
                 </button>
                 <button class="kin-cat-btn" data-maneuver="left_turn">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="14 9 9 4 4 9"/><path d="M20 20h-7a4 4 0 0 1-4-4V4"/></svg>
+                  <i class="ph ph-arrow-bend-up-left" aria-hidden="true"></i>
                   <span>Left Turn</span>
                 </button>
                 <button class="kin-cat-btn" data-maneuver="hard_brake">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  <i class="ph ph-hand-palm" aria-hidden="true"></i>
                   <span>Hard Braking</span>
                 </button>
                 <button class="kin-cat-btn" data-maneuver="overspeeding">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  <i class="ph ph-speedometer" aria-hidden="true"></i>
                   <span>Overspeeding</span>
                 </button>
               </div>
@@ -857,10 +894,17 @@
 
           <!-- Active Stage Workarea: Guidelines & Live HUD -->
           <div class="kin-stage-grid">
-            
+
             <!-- Left Stage Card: Maneuver Instructions & Recording Trigger -->
             <div class="kin-card kin-stage-control-card">
-              <div class="kin-stage-top">
+              <button type="button" id="btnKinGuideToggle" class="kin-guide-disclosure mobile-only" aria-expanded="false" aria-controls="kinStageTopContent">
+                <span>How to perform</span>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 9l6 6 6-6"/>
+                </svg>
+              </button>
+
+              <div class="kin-stage-top" id="kinStageTopContent">
                 <div class="kin-stage-info">
                   <span class="kin-stage-tag" id="kinActiveTag">MANEUVER TEST</span>
                   <h3 id="kinActiveTitle">Speed Breaker Detection Lab</h3>
@@ -873,50 +917,50 @@
                 </div>
               </div>
 
-              <!-- Big Record / Stop Action Button -->
+              <!-- Sticky Record / Stop Action Bar (sticky above tabs on mobile) -->
               <div class="kin-record-action-box">
-                <button id="btnToggleKinRecord" class="btn-kin-record idle">
-                  <span class="record-orb"></span>
-                  <span id="kinRecordBtnText">Start Recording Speed Breaker</span>
-                </button>
                 <div id="kinLiveRecordStats" class="kin-live-stats hidden">
-                  <div class="stat-pill"><span class="pulse-red"></span> <span id="kinLiveTimer">00:00.0</span></div>
+                  <div class="stat-pill"><span class="pulse-red" aria-hidden="true"></span> <span id="kinLiveTimer">00:00.0</span></div>
                   <div class="stat-pill"><span id="kinLiveSamples">0</span> samples</div>
                   <div class="stat-pill accent-pill"><span id="kinLivePeakMetric">Peak: 0.0g</span></div>
                 </div>
+                <button id="btnToggleKinRecord" class="btn-kin-record idle">
+                  <span class="record-orb" aria-hidden="true"></span>
+                  <span id="kinRecordBtnText">Start</span>
+                </button>
               </div>
             </div>
 
             <!-- Right Stage Card: Live Orientation & Kinematic Sensor HUD -->
             <div class="kin-card kin-live-hud-card">
               <div class="hud-header">
-                <h4>Live Kinematic Telemetry HUD</h4>
+                <h4>Live readings</h4>
                 <span class="hud-rate" id="hudStreamStatus">Stream: Active</span>
               </div>
 
               <div class="hud-gauges-grid">
                 <div class="hud-gauge">
-                  <span class="gauge-axis">Ax (Vertical)</span>
+                  <span class="gauge-axis">Ax</span>
                   <span id="hudAx" class="gauge-val">+0.00 g</span>
                   <span class="gauge-hint">Pothole / Heave</span>
                 </div>
                 <div class="hud-gauge">
-                  <span class="gauge-axis">Ay (Lateral)</span>
+                  <span class="gauge-axis">Ay</span>
                   <span id="hudAy" class="gauge-val">+0.00 g</span>
                   <span class="gauge-hint">Left / Right Turns</span>
                 </div>
                 <div class="hud-gauge">
-                  <span class="gauge-axis">Az (Longitudinal)</span>
+                  <span class="gauge-axis">Az</span>
                   <span id="hudAz" class="gauge-val">+0.00 g</span>
                   <span class="gauge-hint">Forward / Braking</span>
                 </div>
                 <div class="hud-gauge">
-                  <span class="gauge-axis">Pitch (Y)</span>
+                  <span class="gauge-axis">Pitch</span>
                   <span id="hudPitch" class="gauge-val">0.0°</span>
                   <span class="gauge-hint">Hump Inclination</span>
                 </div>
                 <div class="hud-gauge">
-                  <span class="gauge-axis">Roll (X)</span>
+                  <span class="gauge-axis">Roll</span>
                   <span id="hudRoll" class="gauge-val">0.0°</span>
                   <span class="gauge-hint">Lateral Banking</span>
                 </div>
@@ -934,14 +978,17 @@
           <div class="kin-runs-section">
             <div class="runs-section-header">
               <div class="runs-title-group">
-                <h3>Recorded Test Runs</h3>
+                <h3>Runs</h3>
                 <span id="kinRunsCountBadge" class="runs-count-pill">0 Runs</span>
               </div>
               <div class="runs-controls-group">
                 <div class="runs-filter-group">
-                  <button id="btnFilterCurrentManeuver" class="pill-filter active">Current Maneuver</button>
-                  <button id="btnFilterAllManeuvers" class="pill-filter">All Maneuvers</button>
+                  <button id="btnFilterCurrentManeuver" class="pill-filter active"><span class="desktop-filter-txt">Current Maneuver</span><span class="mobile-only">This</span></button>
+                  <button id="btnFilterAllManeuvers" class="pill-filter"><span class="desktop-filter-txt">All Maneuvers</span><span class="mobile-only">All</span></button>
                 </div>
+                <button type="button" id="btnKinSortMobile" class="icon-overflow-btn mobile-only" aria-label="Toggle run sort order" title="Sort runs">
+                  <i class="ph ph-arrows-down-up" aria-hidden="true"></i>
+                </button>
                 <div class="runs-sort-group">
                   <label for="kinSortSelect" class="sort-label">Sort:</label>
                   <div class="sort-select-box">
@@ -949,44 +996,36 @@
                       <option value="latest">Latest First</option>
                       <option value="oldest">Oldest First</option>
                     </select>
-                    <svg class="sort-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <polyline points="6 9 12 15 18 9"></polyline>
-                    </svg>
+                    <i class="ph ph-caret-down sort-chevron" aria-hidden="true"></i>
                   </div>
                 </div>
               </div>
             </div>
 
             <div id="kinRunsList" class="kin-runs-container">
-              <!-- Dynamically populated run cards -->
               <div class="kin-empty-state">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                  <polyline points="14 2 14 8 20 8"></polyline>
-                  <line x1="16" y1="13" x2="8" y2="13"></line>
-                  <line x1="16" y1="17" x2="8" y2="17"></line>
-                </svg>
-                <h4>No Recorded Runs for this Maneuver Yet</h4>
-                <p>Click "Start Recording", move the device to mimic the maneuver, then click "Stop & Save Run" to generate your tabular dataset.</p>
+                <i class="ph ph-waveform" style="font-size: 32px;" aria-hidden="true"></i>
+                <h4>No recorded runs yet</h4>
+                <p>Tap Start while the tracker is live to record a maneuver run.</p>
               </div>
             </div>
 
             <!-- Pagination Controls -->
             <div id="kinPaginationBar" class="kin-pagination-bar">
-              <button id="btnKinPrevPage" class="btn-pagination" disabled>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
+              <button id="btnKinPrevPage" class="btn-pagination" aria-label="Previous page" disabled>
+                <i class="ph ph-caret-left" aria-hidden="true"></i>
                 <span>Previous</span>
               </button>
-              <span id="kinPaginationInfo" class="pagination-info">Page 1 of 1</span>
-              <button id="btnKinNextPage" class="btn-pagination" disabled>
+              <span id="kinPaginationInfo" class="pagination-info">1 / 1</span>
+              <button id="btnKinNextPage" class="btn-pagination" aria-label="Next page" disabled>
                 <span>Next</span>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                <i class="ph ph-caret-right" aria-hidden="true"></i>
               </button>
             </div>
           </div>
 
           <!-- Dedicated Modal for Kinematics Run Tabular Data -->
-          <div id="kinTableModal" class="trip-modal kin-table-modal hidden">
+          <div id="kinTableModal" class="trip-modal kin-table-modal hidden" role="dialog" aria-modal="true" aria-labelledby="kinModalTitle">
             <div class="modal-backdrop" id="kinTableModalBackdrop"></div>
             <div class="modal-card kin-table-modal-card">
               <div class="modal-header">
@@ -996,18 +1035,11 @@
                 </div>
                 <div class="kin-modal-header-actions">
                   <button id="btnModalExportCSV" class="btn-run-action" title="Export this run to CSV">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                      <polyline points="7 10 12 15 17 10"></polyline>
-                      <line x1="12" y1="15" x2="12" y2="3"></line>
-                    </svg>
+                    <i class="ph ph-download-simple" aria-hidden="true"></i>
                     <span>CSV</span>
                   </button>
-                  <button id="btnCloseKinTableModal" class="btn-close-modal" aria-label="Close Modal">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <line x1="18" y1="6" x2="6" y2="18"></line>
-                      <line x1="6" y1="6" x2="18" y2="18"></line>
-                    </svg>
+                  <button id="btnCloseKinTableModal" class="btn-close-modal" aria-label="Close">
+                    <i class="ph ph-x" aria-hidden="true"></i>
                   </button>
                 </div>
               </div>
@@ -1017,7 +1049,7 @@
                 <!-- Dynamically populated -->
               </div>
 
-              <!-- Scrollable Table Viewport -->
+              <!-- Scrollable Table Viewport (sticky header + sticky # & Rel Time on mobile) -->
               <div class="kin-modal-table-viewport">
                 <table class="kin-data-table">
                   <thead>
@@ -1041,7 +1073,7 @@
                 </table>
               </div>
 
-              <!-- Modal Action Footer -->
+              <!-- Modal Action Footer (hidden on mobile; header Close used) -->
               <div class="modal-action-footer kin-modal-footer">
                 <span id="kinModalSampleCountNote" class="kin-modal-note">0 samples recorded</span>
                 <button id="btnDismissKinTableModal" class="btn-modal-action">Close Table</button>
@@ -1054,26 +1086,24 @@
 
     </main>
 
-    <!-- Driver Incoming Ride Request Popup Modal (Auto-opens on Rider profile when request arrives) -->
-    <div id="driverIncomingReqModal" class="trip-modal driver-req-modal hidden">
+    <!-- Driver Incoming Ride Request Popup / Bottom Sheet -->
+    <div id="driverIncomingReqModal" class="trip-modal driver-req-modal hidden" role="dialog" aria-modal="true" aria-labelledby="drvPopupTitle">
       <div class="modal-backdrop" id="driverReqModalBackdrop"></div>
       <div class="modal-card driver-req-modal-card">
+        <div class="chalok-sheet-handle mobile-only" aria-hidden="true"></div>
         <div class="modal-header">
           <div class="modal-title-col">
-            <span class="modal-sub incoming-req-sub">INCOMING RIDE REQUEST • SYNCED WITH ESP32</span>
+            <span class="modal-sub incoming-req-sub">Incoming ride request</span>
             <h3 id="drvPopupTitle">New Request for Code: TEST</h3>
           </div>
-          <button id="btnCloseDriverReqModal" class="btn-close-modal" aria-label="Dismiss popup">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
+          <button id="btnCloseDriverReqModal" class="btn-close-modal" aria-label="Dismiss request">
+            <i class="ph ph-x" aria-hidden="true"></i>
           </button>
         </div>
 
         <div class="driver-req-modal-body">
           <div class="driver-req-badge-row">
-            <span class="state-pill queued">RINGING APP + TRACKER</span>
+            <span class="state-pill queued">Ringing app &amp; tracker</span>
             <span id="drvPopupCodePill" class="dispatch-count-pill">Code: TEST</span>
           </div>
 
@@ -1091,57 +1121,84 @@
               <span id="drvPopupDest" class="req-info-val">--</span>
             </div>
             <div class="req-info-row">
-              <span class="req-info-label">Passenger Distance</span>
+              <span class="req-info-label">Distance</span>
               <span id="drvPopupProximity" class="req-info-val">Verified Nearby</span>
             </div>
             <div class="req-info-row">
-              <span class="req-info-label">Fare Meter Rule</span>
+              <span class="req-info-label">Fare rule</span>
               <span id="drvPopupFareRule" class="req-info-val fare-accent-num">Min ৳20 · 1st km ৳30 · +৳15/km</span>
             </div>
           </div>
 
-          <p class="dispatch-state-desc">No OTP required — accepting immediately starts live tracking and automatically saves this journey upon completion. Device-only drivers press Button 1 (Accept) or Button 2 (Reject) on the ESP32.</p>
+          <p class="dispatch-state-desc desktop-only-copy">No OTP required — accepting immediately starts live tracking and automatically saves this journey upon completion. Device-only drivers press Button 1 (Accept) or Button 2 (Reject) on the ESP32.</p>
 
           <div class="driver-req-modal-actions">
-            <button id="btnPopupAcceptRide" class="btn-gm-primary">Accept Ride</button>
             <button id="btnPopupRejectRide" class="btn-gm-danger">Reject</button>
+            <button id="btnPopupAcceptRide" class="btn-gm-primary">Accept</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Bottom Navigation Bar (ONLY visible on Mobile screen < 768px) -->
-    <nav class="mobile-bottom-nav">
+    <!-- Shared Accessible Confirm / Prompt Bottom Sheet (Replaces native confirm() / prompt()) -->
+    <div id="chalokDialogSheet" class="chalok-sheet-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="chalokDialogTitle">
+      <div class="chalok-sheet-backdrop" id="chalokDialogBackdrop"></div>
+      <div class="chalok-sheet-panel" id="chalokDialogPanel">
+        <div class="chalok-sheet-handle" aria-hidden="true"></div>
+        <h3 id="chalokDialogTitle" class="chalok-sheet-title">Confirm</h3>
+        <p id="chalokDialogMsg" class="chalok-sheet-msg"></p>
+        <div id="chalokDialogInputWrap" class="chalok-sheet-input-wrap hidden">
+          <label id="chalokDialogInputLabel" for="chalokDialogInput" class="chalok-sheet-label">Title</label>
+          <input type="text" id="chalokDialogInput" class="chalok-sheet-input" maxlength="60" autocomplete="off" />
+        </div>
+        <div class="chalok-sheet-actions">
+          <button type="button" id="chalokDialogCancel" class="chalok-sheet-btn">Cancel</button>
+          <button type="button" id="chalokDialogConfirm" class="chalok-sheet-btn primary">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Shared Action / Picker Bottom Sheet (Overflow menus & 2x4 Maneuver Picker) -->
+    <div id="chalokActionSheet" class="chalok-sheet-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="chalokActionSheetTitle">
+      <div class="chalok-sheet-backdrop" id="chalokActionBackdrop"></div>
+      <div class="chalok-sheet-panel" id="chalokActionPanel">
+        <div class="chalok-sheet-handle" aria-hidden="true"></div>
+        <h3 id="chalokActionSheetTitle" class="chalok-sheet-title">Options</h3>
+        <div id="chalokActionSheetBody"></div>
+      </div>
+    </div>
+
+    <!-- Non-blocking Feedback Bar ("Saved", "Deleted", "Copied", errors) -->
+    <div id="chalokFeedbackBar" class="chalok-feedback-bar hidden" role="status" aria-live="polite"></div>
+
+    <!-- Bottom Navigation Bar (ONLY visible on Mobile < 768px) — Exact Appendix A icons & labels -->
+    <nav class="mobile-bottom-nav" aria-label="Bottom navigation">
       <button class="mobile-nav-item active" data-view="viewRide">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
-          <line x1="8" y1="2" x2="8" y2="18"></line>
-          <line x1="16" y1="6" x2="16" y2="22"></line>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/>
         </svg>
-        <span>Ride Map</span>
+        <span>Map</span>
       </button>
 
       <button class="mobile-nav-item" data-view="viewTrips">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-          <polyline points="14 2 14 8 20 8"></polyline>
-          <line x1="16" y1="13" x2="8" y2="13"></line>
-          <line x1="16" y1="17" x2="8" y2="17"></line>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="6" cy="19" r="2"/>
+          <circle cx="18" cy="5" r="2"/>
+          <path d="M8 19h8a3 3 0 000-6H8a3 3 0 010-6h8"/>
         </svg>
         <span>Journeys</span>
       </button>
 
       <button class="mobile-nav-item" data-view="viewTelemetry">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10"></circle>
-          <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 18a9 9 0 1116 0M12 15l4-5"/>
         </svg>
-        <span>Telemetry</span>
+        <span>Sensors</span>
       </button>
 
       <button class="mobile-nav-item" data-view="viewKinematics">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12h4l3-8 4 16 3-8h4"/>
         </svg>
         <span>Lab</span>
       </button>
@@ -1151,12 +1208,11 @@
 
   <!-- Leaflet JS -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  
+
   <!-- Firebase Compat JS -->
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
-  
-  <!-- Application Script -->
+
   <!-- Inline SVG Color Matrix for Custom Obsidian Dark Map Theme (Zero API key, isolated to Obsidian Dark tiles) -->
   <svg aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;">
     <defs>
@@ -1171,6 +1227,13 @@
     </defs>
   </svg>
 
-  <script src="app.js?v=3.2"></script>
+  <!-- Motion Plain JS Build (MIT, graceful fallback when offline/blocked) -->
+  <script src="https://cdn.jsdelivr.net/npm/motion@15.0.2/dist/motion.js"></script>
+
+  <!-- UI Motion, Draggable Sheet & Accessible Confirm Helpers -->
+  <script src="ui-motion.js?v=1.1"></script>
+
+  <!-- Application Script -->
+  <script src="app.js?v=3.4"></script>
 </body>
 </html>

@@ -1,0 +1,3105 @@
+/* ==========================================================================
+   CHALOK LIVE GPS TRACKER — MOBILE UI REFRESH (<= 767px)
+   Strictly scoped to phones/narrow viewports. Desktop (>= 768px) untouched.
+   Uses existing CSS tokens from style.css only. Zero gradients/glows/monospace.
+   ========================================================================== */
+
+@media (max-width: 767px) {
+  /* ------------------------------------------------------------------------
+     0. BASE MOBILE OVERRIDES & TOKENS DISCIPLINE
+     ------------------------------------------------------------------------ */
+  :root {
+    --mobile-gutter: 16px;
+    --sheet-height: 260px;
+  }
+
+  body,
+  .app-layout,
+  button,
+  input,
+  select,
+  textarea,
+  .meter-val,
+  .diag-val,
+  .chip-val,
+  .trip-timer,
+  .gauge-val,
+  .kin-stat-val,
+  .kin-data-table,
+  .kin-data-table td,
+  .kin-data-table th,
+  .dispatch-code-input {
+    font-family: var(--font-family) !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mobile-only {
+    display: inline-flex;
+  }
+
+  .desktop-only-icon,
+  .desktop-only-copy,
+  .desktop-filter-txt,
+  .desktop-nav-tabs,
+  .desktop-tilt-sub {
+    display: none !important;
+  }
+
+  /* Kill all glassmorphism / blur / glows on mobile */
+  .mobile-bottom-nav,
+  .floating-top-bar,
+  .floating-recenter-btn,
+  .mode-switch-toast,
+  .trip-modal .modal-backdrop {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  /* Keyboard focus ring */
+  button:focus-visible,
+  [role="button"]:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--gm-accent);
+    outline-offset: 2px;
+  }
+
+  /* ------------------------------------------------------------------------
+     1. APP SHELL — HEADER (64px) + MAIN VIEWPORT + BOTTOM NAV (64px + safe)
+     Matches Appendix A pixel-for-pixel at 390 x 844
+     ------------------------------------------------------------------------ */
+  .app-layout {
+    height: 100dvh;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    background: var(--gm-bg-canvas);
+    color: var(--gm-text-primary);
+    overflow: hidden;
+  }
+
+  .app-header {
+    height: 64px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 0 12px;
+    padding-top: env(safe-area-inset-top, 0px);
+    height: calc(64px + env(safe-area-inset-top, 0px));
+    background: var(--gm-bg-canvas);
+    border-bottom: 0;
+    box-shadow: none;
+    z-index: 1200;
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    flex: none;
+  }
+
+  .app-logo {
+    gap: 0;
+  }
+
+  .app-logo .logo-icon {
+    color: var(--gm-accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    background: transparent;
+    border: 0;
+    padding: 0;
+  }
+
+  .app-logo .brand-text {
+    display: none !important;
+  }
+
+  /* Keep #connectionBadge & #connectionText in DOM, visually hidden while live; NO dot in header */
+  #connectionBadge {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+  }
+
+  /* Role Segmented Control — exact Appendix A styling */
+  .mode-toggle-group {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    background: var(--gm-bg-surface);
+    border: 0;
+    border-radius: 99px;
+    padding: 2px;
+    gap: 0;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .mode-seg-thumb {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    border-radius: 99px;
+    background: var(--gm-accent);
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0;
+    will-change: transform, width;
+  }
+
+  .mode-toggle-group.has-thumb .mode-seg-thumb {
+    opacity: 1;
+  }
+
+  .app-header .mode-tab {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    padding: 0 4px !important;
+    border: 0;
+    border-radius: 99px;
+    background: transparent;
+    color: var(--gm-text-secondary);
+    font-size: 13px !important;
+    font-weight: 400;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    position: relative;
+    z-index: 1;
+    cursor: pointer;
+    box-shadow: none;
+    transition: color 0.16s ease;
+  }
+
+  .app-header .mode-tab span {
+    display: inline !important;
+  }
+
+  .app-header .mode-tab svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+
+  .app-header .mode-tab.active {
+    background: var(--gm-accent);
+    color: #0b1f3a;
+    font-weight: 600;
+  }
+
+  .mode-toggle-group.has-thumb .mode-tab.active {
+    background: transparent;
+    color: #0b1f3a;
+    font-weight: 600;
+  }
+
+  /* Non-live connection line below header (no dot) */
+  .mobile-conn-banner {
+    display: block;
+    flex: none;
+    width: 100%;
+    padding: 2px 12px 6px;
+    background: var(--gm-bg-canvas);
+    color: var(--gm-text-secondary);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  .mobile-conn-banner.hidden {
+    display: none !important;
+  }
+
+  .mobile-conn-banner.offline {
+    color: var(--gm-status-stopped-text);
+  }
+
+  /* Role Switch Toast: single compact pill above bottom tabs (no double border) */
+  .mode-switch-toast {
+    top: auto !important;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    z-index: 1500;
+  }
+
+  .mode-switch-toast .toast-content {
+    background: var(--gm-bg-hover) !important;
+    border: 1px solid var(--gm-border) !important;
+    box-shadow: var(--shadow-subtle) !important;
+    padding: 8px 14px !important;
+    border-radius: 99px !important;
+    gap: 8px !important;
+    white-space: nowrap;
+  }
+
+  .mode-switch-toast .toast-icon-wrap {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+
+  .mode-switch-toast .toast-text {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--gm-text-primary);
+    text-transform: none;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+
+  /* Main Viewport */
+  .app-main-viewport {
+    flex: 1 1 0%;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .view-panel {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* Bottom Navigation Bar — flex child (not fixed overlay), exact Appendix A */
+  .mobile-bottom-nav {
+    position: relative !important;
+    bottom: auto !important;
+    left: auto !important;
+    right: auto !important;
+    flex: none;
+    width: 100%;
+    height: calc(64px + env(safe-area-inset-bottom, 0px));
+    padding: 0 0 env(safe-area-inset-bottom, 0px) 0;
+    background: var(--gm-bg-surface);
+    border-top: 1px solid var(--gm-border-subtle);
+    display: flex;
+    align-items: stretch;
+    justify-content: space-around;
+    z-index: 1200;
+  }
+
+  .mobile-nav-item {
+    flex: 1;
+    height: 64px;
+    min-height: 64px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--gm-text-secondary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 1.2;
+  }
+
+  .mobile-nav-item svg {
+    width: 22px;
+    height: 22px;
+    color: currentColor;
+  }
+
+  .mobile-nav-item.active {
+    color: var(--gm-accent);
+    font-weight: 400;
+  }
+
+  .mobile-nav-item.active svg {
+    color: var(--gm-accent);
+  }
+
+  /* ------------------------------------------------------------------------
+     2. VIEW 1: RIDE MAP (Map on top, draggable bottom sheet below)
+     ------------------------------------------------------------------------ */
+  #viewRide.active-view {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100% !important;
+    width: 100% !important;
+    overflow: hidden !important;
+    background: var(--gm-bg-canvas);
+  }
+
+  #viewRide .map-wrapper {
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    height: auto !important;
+    width: 100% !important;
+    position: relative;
+    overflow: hidden;
+    border: 0;
+    z-index: 1;
+  }
+
+  /* Single Top-Left Status Chip — exact Appendix A */
+  #mapStatusChip.floating-top-bar {
+    position: absolute !important;
+    left: 12px !important;
+    top: 12px !important;
+    right: auto !important;
+    transform: none !important;
+    display: inline-flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 6px !important;
+    background: var(--gm-bg-surface) !important;
+    border: 0 !important;
+    border-radius: 99px !important;
+    padding: 10px 14px !important;
+    min-height: 36px;
+    max-width: calc(100% - 84px);
+    box-shadow: none !important;
+    cursor: pointer;
+    z-index: 600;
+  }
+
+  #mapStatusChip .sharing-pill,
+  #mapStatusChip .recorded-pill {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    line-height: 16px !important;
+    color: var(--gm-text-primary) !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+    white-space: nowrap;
+  }
+
+  #mapStatusChip .status-orb {
+    width: 8px !important;
+    height: 8px !important;
+    border-radius: 4px !important;
+    flex-shrink: 0;
+    box-shadow: none !important;
+    animation: none !important;
+  }
+
+  #mapStatusChip .sharing-pill.stopped .status-orb {
+    background: var(--gm-status-stopped-text) !important;
+  }
+
+  #mapStatusChip .sharing-pill.active .status-orb {
+    background: var(--gm-accent) !important;
+  }
+
+  #mapStatusChip .status-chip-sep {
+    display: inline;
+    color: var(--gm-text-primary);
+    font-size: 13px;
+    line-height: 16px;
+  }
+
+  #mapStatusChip .recorded-pill {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #mapStatusChip #lastRecordedText .rec-prefix {
+    display: none;
+  }
+
+  /* Tapped full last-active popover under chip */
+  .map-status-detail {
+    display: block;
+    position: absolute;
+    left: 12px;
+    top: 56px;
+    z-index: 610;
+    background: var(--gm-bg-surface);
+    color: var(--gm-text-secondary);
+    border: 1px solid var(--gm-border-subtle);
+    border-radius: 14px;
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.35;
+    max-width: calc(100% - 84px);
+  }
+
+  .map-status-detail.hidden {
+    display: none !important;
+  }
+
+  /* Top-Right Leaflet Layers Button — 48x48, radius 14px, Appendix A stack icon */
+  #viewRide .leaflet-top.leaflet-right {
+    top: 12px !important;
+    right: 12px !important;
+  }
+
+  #viewRide .leaflet-control-layers {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 14px !important;
+    background: var(--gm-bg-surface) !important;
+    box-shadow: none !important;
+  }
+
+  #viewRide .leaflet-control-layers-toggle {
+    width: 48px !important;
+    height: 48px !important;
+    border-radius: 14px !important;
+    background-color: var(--gm-bg-surface) !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23e3e3e3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l9 5-9 5-9-5zM3 13l9 5 9-5'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: center !important;
+    background-size: 22px 22px !important;
+  }
+
+  #viewRide .leaflet-control-layers-expanded {
+    padding: 12px 14px !important;
+    border: 1px solid var(--gm-border-subtle) !important;
+    box-shadow: var(--shadow-subtle) !important;
+  }
+
+  #viewRide .leaflet-control-layers-expanded .leaflet-control-layers-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  #viewRide .leaflet-control-layers-expanded label {
+    min-height: 40px;
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px;
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    color: var(--gm-text-primary) !important;
+  }
+
+  /* Bottom-Right Recenter Button — 48x48, radius 14px, bottom: 28px above attribution */
+  #btnRecenter.floating-recenter-btn {
+    position: absolute !important;
+    right: 12px !important;
+    bottom: 28px !important;
+    left: auto !important;
+    top: auto !important;
+    width: 48px !important;
+    height: 48px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 14px !important;
+    background: var(--gm-bg-surface) !important;
+    color: var(--gm-text-primary) !important;
+    box-shadow: none !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    z-index: 600;
+  }
+
+  #btnRecenter.floating-recenter-btn span {
+    display: none !important;
+  }
+
+  #btnRecenter.floating-recenter-btn svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  #btnRecenter.floating-recenter-btn.active {
+    background: var(--gm-bg-surface) !important;
+    color: var(--gm-text-primary) !important;
+    border: 0 !important;
+  }
+
+  /* Bottom-Left Zoom Controls — two separate 48x48 radius 14px buttons at bottom: 80px & 28px (4px gap) */
+  #viewRide .leaflet-bottom.leaflet-left {
+    left: 12px !important;
+    bottom: 28px !important;
+  }
+
+  #viewRide .leaflet-control-zoom.leaflet-bar {
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 4px !important;
+    overflow: visible !important;
+  }
+
+  #viewRide .leaflet-control-zoom a {
+    width: 48px !important;
+    height: 48px !important;
+    line-height: 48px !important;
+    border: 0 !important;
+    border-radius: 14px !important;
+    background-color: var(--gm-bg-surface) !important;
+    color: transparent !important;
+    font-size: 0 !important;
+    box-shadow: none !important;
+    background-repeat: no-repeat !important;
+    background-position: center !important;
+    background-size: 22px 22px !important;
+  }
+
+  #viewRide .leaflet-control-zoom-in {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23e3e3e3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E") !important;
+  }
+
+  #viewRide .leaflet-control-zoom-out {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23e3e3e3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E") !important;
+  }
+
+  /* Attribution bottom-right clean & unobstructed */
+  #viewRide .leaflet-bottom.leaflet-right {
+    right: 0 !important;
+    bottom: 0 !important;
+  }
+
+  #viewRide .leaflet-control-attribution {
+    margin: 0 !important;
+    padding: 2px 6px !important;
+    font-size: 10px !important;
+    line-height: 14px !important;
+    background: rgba(255, 255, 255, 0.8) !important;
+    color: #333333 !important;
+  }
+
+  #viewRide .leaflet-control-attribution a {
+    color: #333333 !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     3. RIDE MAP DRAGGABLE BOTTOM SHEET — Exact Appendix A Default (260px)
+     ------------------------------------------------------------------------ */
+  #rideControlsSheet.ride-controls-panel {
+    flex: none !important;
+    width: 100% !important;
+    height: min(var(--sheet-height, 260px), 100%) !important;
+    max-height: 100% !important;
+    min-height: 120px;
+    background: var(--gm-bg-surface) !important;
+    border: 0 !important;
+    border-radius: 20px 20px 0 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    position: relative;
+    z-index: 10;
+    will-change: height;
+  }
+
+  #rideControlsSheet[data-snap="full"] {
+    border-radius: 20px 20px 0 0 !important;
+  }
+
+  /* Sheet Handle: visual 8px top + 4px bar + 14px bottom = 26px (matches Appendix A exact);
+     touch-action: none; invisible ::after expands pointer hit target to 48px */
+  .sheet-grabber-hit {
+    display: flex !important;
+    align-items: flex-start;
+    justify-content: center;
+    width: 100%;
+    height: 26px;
+    flex: none;
+    padding: 8px 0 14px;
+    background: transparent;
+    border: 0;
+    cursor: grab;
+    touch-action: none;
+    position: relative;
+    z-index: 2;
+  }
+
+  .sheet-grabber-hit::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -10px;
+    bottom: -12px;
+  }
+
+  .sheet-grabber-hit:active {
+    cursor: grabbing;
+  }
+
+  .sheet-grabber-bar {
+    width: 40px !important;
+    height: 4px !important;
+    border-radius: 2px !important;
+    background: var(--gm-border) !important;
+    display: block;
+    flex: none;
+    pointer-events: none;
+  }
+
+  .ride-sheet-scroll {
+    display: flex !important;
+    flex-direction: column;
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 0 var(--mobile-gutter) 12px;
+  }
+
+  /* Peek snap hides secondary instrument strip cleanly so role's main status & CTA fit */
+  #rideControlsSheet[data-snap="peek"] #rideInstrumentStrip {
+    display: none;
+  }
+
+  /* ------------------------------------------------------------------------
+     4. INSTRUMENT STRIP & SENSORS DISCLOSURE — Exact Appendix A
+     ------------------------------------------------------------------------ */
+  #rideInstrumentStrip.gm-metrics-grid {
+    display: grid !important;
+    grid-template-columns: 1.4fr 1fr 1fr !important;
+    align-items: end;
+    gap: 0 !important;
+    margin-top: 16px;
+    padding: 0 !important;
+    border-top: 1px solid var(--gm-border-subtle);
+    background: transparent !important;
+  }
+
+  #rideInstrumentStrip .gm-metric-card.strip-col-speed,
+  #rideInstrumentStrip .gm-metric-card.strip-col-sats,
+  #rideInstrumentStrip .gm-metric-card.strip-col-tilt {
+    background: transparent !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--gm-border-subtle) !important;
+    border-radius: 0 !important;
+    padding: 15px 4px 15px 0 !important;
+    box-shadow: none !important;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 0 !important;
+    min-width: 0;
+  }
+
+  #rideInstrumentStrip .strip-col-speed .metric-top-label,
+  #rideInstrumentStrip .strip-col-sats .metric-top-label,
+  #rideInstrumentStrip .strip-col-tilt .metric-top-label {
+    display: none !important;
+  }
+
+  #rideInstrumentStrip .strip-col-speed .metric-hero-val {
+    font-size: 32px !important;
+    font-weight: 600 !important;
+    line-height: 36px !important;
+    color: var(--gm-text-primary) !important;
+    display: flex;
+    align-items: baseline;
+    gap: 6px !important;
+    letter-spacing: 0;
+    margin: 0;
+  }
+
+  #rideInstrumentStrip .strip-col-sats .metric-hero-val,
+  #rideInstrumentStrip .strip-col-tilt .metric-hero-val {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+    line-height: 36px !important;
+    color: var(--gm-text-primary) !important;
+    display: flex;
+    align-items: baseline;
+    gap: 5px !important;
+    letter-spacing: 0;
+    margin: 0;
+  }
+
+  #rideInstrumentStrip .strip-col-tilt .metric-hero-val {
+    gap: 0 !important;
+  }
+
+  #rideInstrumentStrip .metric-hero-val .unit {
+    font-size: 13px !important;
+    font-weight: 400 !important;
+    color: var(--gm-text-secondary) !important;
+    line-height: 1;
+  }
+
+  /* Appendix A renders "3.1°" with the degree symbol at 20px semibold primary */
+  #rideInstrumentStrip .strip-col-tilt .metric-hero-val .unit {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+    color: var(--gm-text-primary) !important;
+  }
+
+  #rideInstrumentStrip .metric-hint {
+    font-size: 12px !important;
+    font-weight: 400 !important;
+    line-height: 18px !important;
+    color: var(--gm-text-secondary) !important;
+    margin-top: 1px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #rideInstrumentStrip .mobile-tilt-label {
+    display: block !important;
+  }
+
+  /* Sensors and position disclosure trigger — exact Appendix A */
+  .sensors-disclosure-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 48px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--gm-text-secondary);
+    font-size: 14px;
+    font-weight: 400;
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+
+  .sensors-disclosure-btn svg {
+    width: 18px;
+    height: 18px;
+    color: var(--gm-text-secondary);
+    transition: transform 0.2s ease;
+  }
+
+  .sensors-disclosure-btn[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+
+  /* Collapsed by default; expanded displays X/Y/Z, roll/pitch, lat/lng as clean divider rows */
+  .sensors-disclosure-body {
+    grid-column: 1 / -1;
+    display: none !important;
+    flex-direction: column;
+    padding-bottom: 8px;
+  }
+
+  .sensors-disclosure-body.is-open {
+    display: flex !important;
+  }
+
+  .disclosure-kv-row {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    border-top: 1px solid var(--gm-border-subtle);
+    font-size: 14px;
+  }
+
+  .disclosure-key {
+    color: var(--gm-text-secondary);
+    font-size: 12px;
+  }
+
+  .disclosure-val {
+    color: var(--gm-text-primary);
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .sensors-disclosure-body .accel-card,
+  .sensors-disclosure-body .coords-card {
+    background: transparent !important;
+    border: 0 !important;
+    border-top: 1px solid var(--gm-border-subtle) !important;
+    border-radius: 0 !important;
+    padding: 12px 0 !important;
+    box-shadow: none !important;
+  }
+
+  .sensors-disclosure-body .metric-top-label {
+    display: none !important;
+  }
+
+  .sensors-disclosure-body .accel-chips-row {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .sensors-disclosure-body .accel-chip,
+  .sensors-disclosure-body .coord-chip {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .sensors-disclosure-body .coords-chips-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+
+  .sensors-disclosure-body .chip-axis {
+    font-size: 12px !important;
+    color: var(--gm-text-secondary) !important;
+    font-weight: 400 !important;
+    text-transform: none !important;
+  }
+
+  .sensors-disclosure-body .chip-val {
+    font-size: 14px !important;
+    color: var(--gm-text-primary) !important;
+    font-weight: 600 !important;
+  }
+
+  .coords-copy-hint {
+    display: block !important;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--gm-text-muted);
+  }
+
+  /* ------------------------------------------------------------------------
+     5. RIDER PANEL (Section 6 + Exact Appendix A empty state)
+     ------------------------------------------------------------------------ */
+  #driverDispatchPanel.dispatch-panel {
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    gap: 0 !important;
+    box-shadow: none !important;
+  }
+
+  #driverDispatchPanel .dispatch-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  /* Hide Rider panel header completely when 0 queued (exact Appendix A) */
+  #driverDispatchPanel.is-queue-empty .dispatch-panel-header {
+    display: none !important;
+  }
+
+  #driverDispatchPanel .dispatch-bar-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--gm-text-primary);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  #driverQueueCountBadge {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 10px;
+    border-radius: 99px;
+    background: var(--gm-accent-bg);
+    color: var(--gm-accent-text);
+    border: 0;
+  }
+
+  #driverQueueCountBadge.is-empty {
+    display: none !important;
+  }
+
+  /* Appendix A Exact Empty State */
+  #driverQueueList .dispatch-empty-note {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    text-align: left !important;
+    color: var(--gm-text-primary) !important;
+  }
+
+  .rider-empty-title {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 27px;
+    color: var(--gm-text-primary);
+  }
+
+  .rider-empty-sub {
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 20px;
+    color: var(--gm-text-secondary);
+    margin-top: 4px;
+  }
+
+  /* Active Rider Ride State */
+  #driverActiveRideBox.dispatch-state-box {
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  #driverActiveRideBox .dispatch-state-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  #driverActiveRideBox .state-pill {
+    display: none;
+  }
+
+  #driverActiveRideBox #drvActiveFare {
+    font-size: 32px !important;
+    font-weight: 600 !important;
+    line-height: 36px;
+    color: var(--gm-text-primary) !important;
+  }
+
+  #driverActiveRideBox .dispatch-passenger-meta {
+    font-size: 14px;
+    color: var(--gm-text-secondary);
+    margin-top: -6px;
+  }
+
+  #driverActiveRideBox .active-ride-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    border-top: 1px solid var(--gm-border-subtle);
+    padding-top: 10px;
+  }
+
+  #driverActiveRideBox .mini-ride-stat {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+
+  #driverActiveRideBox .mini-ride-stat span {
+    font-size: 12px;
+    text-transform: none;
+    font-weight: 400;
+    color: var(--gm-text-secondary);
+  }
+
+  #driverActiveRideBox .mini-ride-stat strong {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--gm-text-primary);
+  }
+
+  #btnDriverCompleteRide {
+    min-height: 52px !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+    background: var(--gm-accent) !important;
+    color: #0b1f3a !important;
+    border: 0 !important;
+  }
+
+  .rider-btn2-hint {
+    display: block !important;
+    text-align: center;
+    font-size: 12px;
+    color: var(--gm-text-secondary);
+    margin-top: -4px;
+  }
+
+  /* Queued Request Rows in Rider Sheet */
+  .queue-req-card {
+    background: transparent !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--gm-border-subtle) !important;
+    border-radius: 0 !important;
+    padding: 12px 0 !important;
+  }
+
+  .queue-req-card:last-child {
+    border-bottom: 0 !important;
+  }
+
+  .queue-req-name {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+  }
+
+  .queue-req-fare {
+    font-size: 12px !important;
+    color: var(--gm-text-secondary) !important;
+  }
+
+  .queue-req-route {
+    font-size: 14px !important;
+    color: var(--gm-text-secondary) !important;
+    line-height: 1.4;
+  }
+
+  .queue-req-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .queue-req-actions button {
+    min-height: 48px !important;
+    font-size: 15px !important;
+    border-radius: 8px !important;
+  }
+
+  /* Incoming Ride Request — Bottom Sheet (Section 6) */
+  #driverIncomingReqModal.trip-modal {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  #driverIncomingReqModal .driver-req-modal-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-radius: 20px 20px 0 0 !important;
+    border: 0 !important;
+    border-top: 1px solid var(--gm-border-subtle) !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    max-height: 85dvh;
+    overflow-y: auto;
+  }
+
+  #driverIncomingReqModal .chalok-sheet-handle {
+    display: block !important;
+    margin: 10px auto 4px;
+  }
+
+  #driverIncomingReqModal .modal-header {
+    padding: 8px 16px 12px !important;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  #driverIncomingReqModal .modal-sub {
+    font-size: 12px !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+    color: var(--gm-warning-text) !important;
+  }
+
+  #driverIncomingReqModal #drvPopupTitle {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+  }
+
+  #driverIncomingReqModal .driver-req-badge-row {
+    display: none !important;
+  }
+
+  #driverIncomingReqModal .driver-req-modal-body {
+    padding: 12px 16px 16px !important;
+    gap: 12px !important;
+  }
+
+  #driverIncomingReqModal .driver-req-info-card {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    gap: 0 !important;
+  }
+
+  #driverIncomingReqModal .req-info-row {
+    min-height: 44px;
+    padding: 10px 0 !important;
+    align-items: center !important;
+    font-size: 14px !important;
+  }
+
+  #driverIncomingReqModal .req-info-label {
+    color: var(--gm-text-secondary) !important;
+    font-weight: 400 !important;
+  }
+
+  #driverIncomingReqModal .req-info-val {
+    color: var(--gm-text-primary) !important;
+    font-weight: 500 !important;
+  }
+
+  #driverIncomingReqModal .driver-req-modal-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  #btnPopupRejectRide {
+    flex: 1 !important;
+    min-height: 52px !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+    background: transparent !important;
+    border: 1px solid var(--gm-border) !important;
+    color: var(--gm-text-primary) !important;
+  }
+
+  #btnPopupAcceptRide {
+    flex: 1.7 !important;
+    min-height: 52px !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+    background: var(--gm-accent) !important;
+    color: #0b1f3a !important;
+    border: 0 !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     6. PASSENGER PANEL (Section 6 + Stepper)
+     ------------------------------------------------------------------------ */
+  #passengerRidePanel.dispatch-panel {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    gap: 12px !important;
+  }
+
+  #passengerRidePanel .dispatch-panel-header {
+    display: none !important;
+  }
+
+  /* Passenger Stepper: Request -> Waiting -> Riding */
+  .pax-stepper {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    list-style: none;
+    padding: 0 0 12px;
+    margin: 0;
+    border-bottom: 1px solid var(--gm-border-subtle);
+    gap: 8px;
+  }
+
+  .pax-step {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--gm-text-muted);
+    font-weight: 400;
+  }
+
+  .pax-step-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 99px;
+    background: var(--gm-bg-hover);
+    color: var(--gm-text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .pax-step.active {
+    color: var(--gm-text-primary);
+    font-weight: 600;
+  }
+
+  .pax-step.active .pax-step-dot {
+    background: var(--gm-accent);
+    color: #0b1f3a;
+  }
+
+  .pax-step.done {
+    color: var(--gm-accent-text);
+  }
+
+  .pax-step.done .pax-step-dot {
+    background: var(--gm-accent-bg);
+    color: var(--gm-accent-text);
+  }
+
+  #passengerRequestForm.dispatch-form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  /* Location Check: one row (icon, status, Locate me) + 48px indoor checkbox below */
+  #paxProximityBox.proximity-guard-box {
+    background: transparent !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--gm-border-subtle) !important;
+    border-radius: 0 !important;
+    padding: 0 0 10px !important;
+    gap: 4px !important;
+  }
+
+  #paxProximityBox .proximity-head-row {
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #paxProximityBox .prox-lead-icon {
+    font-size: 18px;
+    color: var(--gm-text-secondary);
+    flex-shrink: 0;
+  }
+
+  #paxProximityBox.ok .prox-lead-icon,
+  #paxProximityBox.ok .proximity-status-text {
+    color: var(--gm-accent-text) !important;
+  }
+
+  #paxProximityBox.blocked .prox-lead-icon,
+  #paxProximityBox.blocked .proximity-status-text {
+    color: var(--gm-status-stopped-text) !important;
+  }
+
+  #paxProximityBox.warn .prox-lead-icon,
+  #paxProximityBox.warn .proximity-status-text,
+  #paxProximityBox.checking .prox-lead-icon,
+  #paxProximityBox.checking .proximity-status-text {
+    color: var(--gm-warning-text) !important;
+  }
+
+  #paxProximityBox .proximity-status-text {
+    flex: 1;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    line-height: 1.3;
+  }
+
+  #btnRefreshPaxGps.btn-prox-refresh {
+    min-height: 48px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--gm-border);
+    background: transparent;
+    color: var(--gm-accent);
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  #paxProximityBox .proximity-meta-sub {
+    display: none;
+  }
+
+  #paxIndoorBypassRow.proximity-bypass-row {
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--gm-text-secondary);
+    padding: 4px 0;
+  }
+
+  #paxIndoorBypassRow input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--gm-accent);
+    flex-shrink: 0;
+  }
+
+  /* Labeled 16px Inputs */
+  .field-label {
+    display: block !important;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--gm-text-secondary);
+    margin-bottom: 4px;
+  }
+
+  .pax-name-code-row {
+    display: grid !important;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 12px;
+  }
+
+  .dispatch-input,
+  .trip-title-input {
+    width: 100%;
+    height: 48px !important;
+    padding: 0 12px !important;
+    font-size: 16px !important;
+    font-weight: 400 !important;
+    border-radius: 8px !important;
+    background: var(--gm-bg-canvas) !important;
+    border: 1px solid var(--gm-border) !important;
+    color: var(--gm-text-primary) !important;
+    text-transform: none !important;
+  }
+
+  /* Collapsible Fare Rule Row */
+  #paxFarePolicyBanner.fare-policy-banner {
+    min-height: 48px;
+    padding: 10px 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-top: 1px solid var(--gm-border-subtle) !important;
+    border-bottom: 1px solid var(--gm-border-subtle) !important;
+    border-radius: 0 !important;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  #paxFarePolicyBanner .fare-policy-dot {
+    display: none;
+  }
+
+  .fare-policy-compact {
+    font-size: 14px;
+    color: var(--gm-text-secondary);
+    font-weight: 500;
+  }
+
+  #paxFarePolicyBanner #paxFarePolicyText {
+    display: none;
+    width: 100%;
+    font-size: 13px;
+    color: var(--gm-text-secondary);
+    padding-top: 4px;
+    line-height: 1.4;
+  }
+
+  #paxFarePolicyBanner.expanded #paxFarePolicyText {
+    display: block;
+  }
+
+  #paxFarePolicyBanner.expanded .fare-policy-chevron {
+    transform: rotate(180deg);
+  }
+
+  .fare-policy-chevron {
+    color: var(--gm-text-secondary);
+    transition: transform 0.2s ease;
+  }
+
+  /* Sticky Send Request CTA */
+  .pax-sticky-cta {
+    position: sticky;
+    bottom: 0;
+    background: var(--gm-bg-surface);
+    padding: 8px 0 4px;
+    z-index: 3;
+  }
+
+  #btnPassengerSendRequest {
+    width: 100%;
+    min-height: 52px !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+    background: var(--gm-accent) !important;
+    color: #0b1f3a !important;
+  }
+
+  /* Passenger Waiting & Riding boxes */
+  #passengerQueuedBox,
+  #passengerActiveRideBox {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 4px 0 !important;
+    gap: 12px !important;
+  }
+
+  #passengerQueuedBox .btn-gm-ghost,
+  #passengerActiveRideBox .btn-gm-danger {
+    min-height: 52px !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+  }
+
+  #passengerActiveRideBox #paxActiveRideFare {
+    font-size: 32px !important;
+    font-weight: 600 !important;
+    color: var(--gm-text-primary) !important;
+  }
+
+  #passengerActiveRideBox .mini-ride-stat {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+
+  #passengerActiveRideBox .mini-ride-stat span {
+    font-size: 12px;
+    text-transform: none;
+    color: var(--gm-text-secondary);
+  }
+
+  #passengerActiveRideBox .mini-ride-stat strong {
+    font-size: 20px;
+    font-weight: 600;
+  }
+
+  /* ------------------------------------------------------------------------
+     7. ADMIN PANEL (Trip | Fare Sub-segments, Section 6)
+     ------------------------------------------------------------------------ */
+  .admin-sheet-seg {
+    display: flex !important;
+    align-items: center;
+    background: var(--gm-bg-canvas);
+    border-radius: 99px;
+    padding: 2px;
+    margin-bottom: 12px;
+    position: relative;
+    flex: none;
+  }
+
+  .admin-sheet-seg.hidden {
+    display: none !important;
+  }
+
+  .admin-seg-thumb {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc(50% - 2px);
+    border-radius: 99px;
+    background: var(--gm-accent);
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0;
+  }
+
+  .admin-sheet-seg.has-thumb .admin-seg-thumb {
+    opacity: 1;
+  }
+
+  .admin-seg-btn {
+    flex: 1;
+    height: 44px;
+    border: 0;
+    border-radius: 99px;
+    background: transparent;
+    color: var(--gm-text-secondary);
+    font-size: 14px;
+    font-weight: 400;
+    position: relative;
+    z-index: 1;
+    cursor: pointer;
+  }
+
+  .admin-seg-btn.active {
+    background: var(--gm-accent);
+    color: #0b1f3a;
+    font-weight: 600;
+  }
+
+  .admin-sheet-seg.has-thumb .admin-seg-btn.active {
+    background: transparent;
+    color: #0b1f3a;
+  }
+
+  .admin-mobile-tab-hidden {
+    display: none !important;
+  }
+
+  #adminRecordingBar.admin-trip-controls,
+  #adminFareConfigPanel.admin-fare-panel {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    gap: 12px !important;
+  }
+
+  #adminRecordingBar .admin-bar-title,
+  #adminFareConfigPanel .dispatch-bar-title {
+    display: none !important;
+  }
+
+  /* Admin Stopped Notice: one clean line */
+  #adminSharingWarning.admin-notice-box {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 4px 0 !important;
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    color: var(--gm-text-secondary) !important;
+  }
+
+  #adminReadyBox .ready-info {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    font-size: 14px;
+    color: var(--gm-text-secondary);
+  }
+
+  #btnStartRecording {
+    min-height: 52px !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+  }
+
+  /* Admin Recording Active */
+  #adminRecordingBox.admin-recording-active {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    gap: 12px !important;
+  }
+
+  #adminRecordingBox .recording-badge-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  #adminRecordingBox .recording-pulse-tag {
+    font-size: 12px;
+    color: var(--gm-status-stopped-text);
+    background: transparent;
+    border: 0;
+    padding: 0;
+    text-transform: none;
+  }
+
+  #recordingTimer.trip-timer {
+    font-size: 32px !important;
+    font-weight: 600 !important;
+    line-height: 36px;
+    color: var(--gm-text-primary);
+  }
+
+  #adminRecordingBox .live-trip-stats-4 {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 0 !important;
+    border-top: 1px solid var(--gm-border-subtle);
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  #adminRecordingBox .live-stat-box {
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 10px 8px 10px 0 !important;
+  }
+
+  #adminRecordingBox .live-stat-box:nth-child(1),
+  #adminRecordingBox .live-stat-box:nth-child(2) {
+    border-bottom: 1px solid var(--gm-border-subtle) !important;
+  }
+
+  #adminRecordingBox .stat-caption {
+    font-size: 12px !important;
+    text-transform: none !important;
+    color: var(--gm-text-secondary) !important;
+    font-weight: 400 !important;
+  }
+
+  #adminRecordingBox .stat-number {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+    color: var(--gm-text-primary) !important;
+  }
+
+  #adminRecordingBox .gps-guard-note {
+    display: none;
+  }
+
+  #adminRecordingBox .title-input-wrap {
+    position: relative;
+  }
+
+  #adminRecordingBox .title-input-icon {
+    display: none;
+  }
+
+  #adminRecordingBox .recording-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  #btnEndRecording {
+    min-height: 52px !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+    background: var(--gm-accent) !important;
+    color: #0b1f3a !important;
+    border: 0 !important;
+  }
+
+  #btnCancelRecording {
+    min-height: 48px !important;
+    font-size: 16px !important;
+    font-weight: 500 !important;
+    background: transparent !important;
+    border: 0 !important;
+    color: var(--gm-status-stopped-text) !important;
+  }
+
+  /* Admin Fare Tab: label-left, input-right divider rows + 2-col preview table */
+  #adminFareConfigPanel .dispatch-panel-header {
+    justify-content: flex-end;
+    margin-bottom: 4px;
+  }
+
+  #fareConfigStatusPill.is-default {
+    display: none !important;
+  }
+
+  #fareConfigStatusPill {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 99px;
+    background: var(--gm-warning-bg);
+    color: var(--gm-warning-text);
+    border: 0;
+  }
+
+  #adminFareConfigPanel .fare-config-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0 !important;
+  }
+
+  #adminFareConfigPanel .fare-field {
+    flex-direction: row !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 56px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  #adminFareConfigPanel .fare-field span {
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+    color: var(--gm-text-secondary) !important;
+  }
+
+  #adminFareConfigPanel .fare-field input.dispatch-input {
+    width: 112px !important;
+    text-align: right;
+    height: 44px !important;
+  }
+
+  #adminFareConfigPanel .fare-field select.dispatch-input {
+    width: 180px !important;
+    height: 44px !important;
+    font-size: 14px !important;
+  }
+
+  /* 2-Column Distance -> Fare Preview Table */
+  #cfgFarePreviewStrip.fare-preview-strip {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-top: 1px solid var(--gm-border-subtle) !important;
+    border-radius: 0 !important;
+    padding: 8px 0 !important;
+  }
+
+  #cfgFarePreviewStrip .fare-preview-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 8px 8px 0;
+    border: 0 !important;
+    border-bottom: 1px solid var(--gm-border-subtle) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    color: var(--gm-text-secondary) !important;
+  }
+
+  #cfgFarePreviewStrip .fare-preview-chip:nth-child(even) {
+    padding-left: 12px;
+    padding-right: 0;
+  }
+
+  #cfgFarePreviewStrip .fare-preview-chip strong {
+    color: var(--gm-text-primary) !important;
+    font-weight: 600 !important;
+  }
+
+  #adminFareConfigPanel .fare-config-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--gm-bg-surface);
+    border-top: 1px solid var(--gm-border-subtle);
+    padding: 8px 0 4px;
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    gap: 8px;
+    z-index: 3;
+  }
+
+  #btnSaveFareConfig {
+    flex: 1 !important;
+    min-height: 52px !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+    background: var(--gm-accent) !important;
+    color: #0b1f3a !important;
+  }
+
+  #btnResetFareConfig {
+    flex: 0 0 auto !important;
+    min-height: 48px !important;
+    padding: 0 14px !important;
+    font-size: 15px !important;
+    font-weight: 500 !important;
+    background: transparent !important;
+    border: 0 !important;
+    color: var(--gm-text-secondary) !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     8. VIEW 2: JOURNEYS (Section 7)
+     ------------------------------------------------------------------------ */
+  #viewTrips {
+    padding: 0 !important;
+    overflow-y: auto !important;
+    background: var(--gm-bg-canvas);
+  }
+
+  .trips-container {
+    padding: 12px var(--mobile-gutter) 24px !important;
+    gap: 0 !important;
+  }
+
+  .trips-page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0 12px;
+    border-bottom: 0;
+  }
+
+  .trips-page-header .header-titles h2 {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+    color: var(--gm-text-primary);
+  }
+
+  .trips-page-header .header-titles p {
+    display: none !important;
+  }
+
+  #btnClearAllHistory {
+    display: none !important;
+  }
+
+  .icon-overflow-btn {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    border: 0;
+    background: transparent;
+    color: var(--gm-text-primary);
+    font-size: 22px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  /* Sticky Search & Sort Toolbar */
+  .trips-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--gm-bg-canvas);
+    padding: 8px 0 12px !important;
+    margin: 0 !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    gap: 8px !important;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  .trips-search-box {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+  }
+
+  #tripsSearchInput.trips-search-input {
+    height: 48px !important;
+    font-size: 16px !important;
+    border-radius: 8px !important;
+    background: var(--gm-bg-surface) !important;
+    border: 1px solid var(--gm-border-subtle) !important;
+    padding-left: 38px !important;
+    padding-right: 40px !important;
+  }
+
+  #btnTripsClearSearch {
+    width: 40px;
+    height: 40px;
+    right: 4px;
+  }
+
+  #btnTripsSortToggle.btn-sort-toggle {
+    min-height: 48px !important;
+    padding: 0 12px !important;
+    border-radius: 8px !important;
+    background: var(--gm-bg-surface) !important;
+    border: 1px solid var(--gm-border-subtle) !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    color: var(--gm-text-primary) !important;
+    white-space: nowrap;
+  }
+
+  .trips-list {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0 !important;
+  }
+
+  .trips-section-title {
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+    color: var(--gm-text-secondary) !important;
+    padding: 12px 0 4px !important;
+    margin: 0 !important;
+  }
+
+  /* Divider-row Journey Items (No heavy cards) */
+  .uber-trip-card {
+    background: transparent !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--gm-border-subtle) !important;
+    border-radius: 0 !important;
+    padding: 14px 0 !important;
+    box-shadow: none !important;
+    cursor: pointer;
+    position: relative;
+  }
+
+  .uber-trip-card .trip-title-header-row,
+  .uber-trip-card .trip-card-main,
+  .uber-trip-card .trip-card-footer {
+    display: none !important;
+  }
+
+  /* Mobile Compact Journey Row (rendered cleanly alongside desktop markup) */
+  .mobile-journey-row {
+    display: flex !important;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .mobile-journey-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .mj-line1,
+  .mj-line2 {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .mj-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--gm-text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mj-fare {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--gm-text-primary);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .mj-fare .mj-est {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--gm-warning-text);
+    margin-left: 3px;
+  }
+
+  .mj-route {
+    font-size: 14px;
+    color: var(--gm-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mj-dist {
+    font-size: 14px;
+    color: var(--gm-text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .mj-meta {
+    font-size: 12px;
+    color: var(--gm-text-muted);
+  }
+
+  .mj-overflow-btn {
+    width: 48px;
+    height: 48px;
+    margin: -8px -12px -8px 0;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--gm-text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+
+  /* Active live trip card in Journeys keeps compact divider look */
+  .uber-trip-card.active-live-trip .trip-card-main {
+    display: flex !important;
+    padding: 0 !important;
+  }
+
+  /* Empty Journeys State */
+  .empty-trips-state {
+    padding: 48px 16px !important;
+    background: transparent !important;
+    border: 0 !important;
+  }
+
+  .empty-trips-state h4 {
+    display: none;
+  }
+
+  .empty-trips-state p {
+    font-size: 14px;
+    color: var(--gm-text-secondary);
+    margin-top: 12px;
+  }
+
+  /* Pagination — 48px arrows, "1 / 2" */
+  .trips-pagination-bar,
+  .kin-pagination-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 0 8px !important;
+    border-top: 1px solid var(--gm-border-subtle);
+    margin-top: 8px;
+  }
+
+  .btn-pagination {
+    width: 48px !important;
+    height: 48px !important;
+    padding: 0 !important;
+    border-radius: 8px !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    background: var(--gm-bg-surface) !important;
+    border: 1px solid var(--gm-border-subtle) !important;
+    color: var(--gm-text-primary) !important;
+  }
+
+  .btn-pagination span {
+    display: none !important;
+  }
+
+  .pagination-info {
+    font-size: 14px !important;
+    color: var(--gm-text-secondary) !important;
+    font-weight: 500;
+  }
+
+  /* Full-Screen Trip Details Modal (Section 7) */
+  #tripModal.trip-modal {
+    padding: 0 !important;
+    align-items: stretch !important;
+    z-index: 2000;
+  }
+
+  #tripModal .modal-card {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    background: var(--gm-bg-canvas) !important;
+  }
+
+  #tripModal .modal-header {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px 16px !important;
+    background: var(--gm-bg-canvas) !important;
+    border-bottom: 1px solid var(--gm-border-subtle);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+
+  #tripModal .modal-sub {
+    display: none !important;
+  }
+
+  #tripModal #modalTripTitle {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+  }
+
+  #tripModal .btn-close-modal {
+    width: 48px !important;
+    height: 48px !important;
+    border-radius: 12px !important;
+    background: transparent !important;
+    border: 0 !important;
+    color: var(--gm-text-primary) !important;
+    font-size: 20px;
+  }
+
+  #tripModal .btn-close-modal.danger {
+    color: var(--gm-status-stopped-text) !important;
+  }
+
+  /* Reorder Trip Details: Map (40% height) -> Route -> Fare/Distance -> Driver -> Stats */
+  #tripModal .modal-map-viewport {
+    order: 1;
+    height: 40dvh !important;
+    min-height: 220px !important;
+    flex: none !important;
+  }
+
+  #tripModal .modal-route-banner {
+    order: 2;
+    flex-direction: column !important;
+    padding: 16px var(--mobile-gutter) !important;
+    gap: 12px !important;
+    background: var(--gm-bg-canvas) !important;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  #tripModal .banner-stat-col {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    border-top: 1px solid var(--gm-border-subtle);
+    padding-top: 12px;
+    width: 100%;
+  }
+
+  #tripModal .b-label,
+  #tripModal .b-caption {
+    font-size: 12px !important;
+    text-transform: none !important;
+    color: var(--gm-text-secondary) !important;
+  }
+
+  #tripModal .b-val {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+  }
+
+  #tripModal .modal-driver-card {
+    order: 3;
+    padding: 14px var(--mobile-gutter) !important;
+    background: var(--gm-bg-canvas) !important;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  #tripModal .modal-trip-summary {
+    order: 4;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 0 var(--mobile-gutter) calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+    background: var(--gm-bg-canvas) !important;
+    border-top: 0 !important;
+    gap: 0 !important;
+  }
+
+  #tripModal .modal-stat {
+    flex-direction: row !important;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 48px;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  #tripModal .modal-stat .m-label {
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    text-transform: none !important;
+    color: var(--gm-text-secondary) !important;
+  }
+
+  #tripModal .modal-stat .m-val {
+    font-size: 14px !important;
+    font-weight: 600 !important;
+    color: var(--gm-text-primary) !important;
+  }
+
+  /* Close button top-right only */
+  #tripModal .modal-action-footer {
+    display: none !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     9. VIEW 3: SENSORS (One scrolling page, no three-card stack, Section 8)
+     ------------------------------------------------------------------------ */
+  #viewTelemetry {
+    padding: 0 !important;
+    overflow-y: auto !important;
+    background: var(--gm-bg-canvas);
+  }
+
+  .telemetry-page-container {
+    padding: 16px var(--mobile-gutter) 24px !important;
+    gap: 0 !important;
+  }
+
+  .telem-header {
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  .telem-header h2 {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+  }
+
+  .telem-header p {
+    display: none !important;
+  }
+
+  .telem-sections-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0 !important;
+  }
+
+  .telem-card {
+    background: transparent !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--gm-border-subtle) !important;
+    border-radius: 0 !important;
+    padding: 16px 0 !important;
+    gap: 12px !important;
+  }
+
+  .telem-card:last-child {
+    border-bottom: 0 !important;
+  }
+
+  .telem-card h3 {
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+    color: var(--gm-text-secondary) !important;
+  }
+
+  .meter-info {
+    font-size: 14px !important;
+  }
+
+  .axis-tag {
+    color: var(--gm-text-secondary) !important;
+    font-weight: 500 !important;
+  }
+
+  .meter-val {
+    font-size: 14px !important;
+    font-weight: 600 !important;
+  }
+
+  .meter-track {
+    height: 8px !important;
+    background: var(--gm-bg-surface) !important;
+    border: 0 !important;
+    position: relative;
+  }
+
+  .meter-zero-line {
+    display: block !important;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 1px;
+    background: var(--gm-border);
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  .meter-fill {
+    background: var(--gm-accent) !important;
+  }
+
+  /* Orientation: Tilt, Roll, Pitch in one row */
+  .angles-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 0 !important;
+  }
+
+  .angle-box {
+    background: transparent !important;
+    border: 0 !important;
+    border-right: 1px solid var(--gm-border-subtle) !important;
+    border-radius: 0 !important;
+    padding: 4px 8px !important;
+    text-align: left !important;
+  }
+
+  .angle-box:first-child {
+    padding-left: 0 !important;
+  }
+
+  .angle-box:last-child {
+    border-right: 0 !important;
+  }
+
+  .angle-label {
+    font-size: 12px !important;
+    font-weight: 400 !important;
+    text-transform: none !important;
+    color: var(--gm-text-secondary) !important;
+  }
+
+  .angle-number {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+    margin-top: 2px !important;
+  }
+
+  /* Diagnostics: divider rows */
+  .diagnostics-list {
+    gap: 0 !important;
+  }
+
+  .diag-row {
+    min-height: 48px;
+    padding: 12px 0 !important;
+    font-size: 14px !important;
+  }
+
+  .diag-key {
+    color: var(--gm-text-secondary) !important;
+    font-weight: 400 !important;
+  }
+
+  .diag-val {
+    color: var(--gm-text-primary) !important;
+    font-weight: 500 !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     10. VIEW 4: MOTION LAB (Section 9)
+     ------------------------------------------------------------------------ */
+  #viewKinematics {
+    padding: 0 !important;
+    overflow-y: auto !important;
+    background: var(--gm-bg-canvas);
+  }
+
+  .kinematics-container {
+    padding: 12px var(--mobile-gutter) 116px !important;
+    gap: 12px !important;
+    position: relative;
+  }
+
+  .kin-header {
+    display: flex;
+    align-items: center !important;
+    justify-content: space-between;
+    flex-wrap: nowrap !important;
+    padding-bottom: 10px !important;
+    border-bottom: 1px solid var(--gm-border-subtle);
+    gap: 8px !important;
+  }
+
+  .kin-badge-row,
+  .kin-titles p,
+  #btnExportAllKinematics,
+  #btnClearAllKinematics {
+    display: none !important;
+  }
+
+  .kin-title-inline {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .kin-titles h2 {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+    margin: 0 !important;
+    letter-spacing: 0 !important;
+  }
+
+  .kin-mobile-link-state {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--gm-warning-text);
+  }
+
+  .kin-mobile-link-state.live {
+    color: var(--gm-accent-text);
+  }
+
+  /* Maneuver Picker Button (replaces select & pills visually; keeps #kinMobileSelect live in DOM via sr-only) */
+  .kin-categories-scroll {
+    display: none !important;
+  }
+
+  .kin-mobile-select-wrap {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+  }
+
+  .kin-maneuver-picker-btn {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 52px;
+    padding: 0 14px;
+    border-radius: 14px;
+    border: 1px solid var(--gm-border-subtle);
+    background: var(--gm-bg-surface);
+    color: var(--gm-text-primary);
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .kin-picker-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .kin-picker-left .ph {
+    font-size: 20px;
+    color: var(--gm-accent);
+  }
+
+  /* Stage Workarea */
+  .kin-stage-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+  }
+
+  .kin-card {
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* "How to perform" disclosure */
+  .kin-guide-disclosure {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 48px;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--gm-border-subtle);
+    background: transparent;
+    color: var(--gm-text-secondary);
+    font-size: 14px;
+    font-weight: 400;
+    cursor: pointer;
+  }
+
+  .kin-guide-disclosure[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+
+  #kinStageTopContent.kin-stage-top {
+    display: none;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  #kinStageTopContent.kin-stage-top.is-open {
+    display: block;
+  }
+
+  #kinStageTopContent .kin-stage-tag {
+    display: none !important;
+  }
+
+  #kinStageTopContent h3 {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    margin-bottom: 6px;
+  }
+
+  #kinStageTopContent p,
+  #kinStageTopContent .guide-step {
+    font-size: 14px !important;
+    color: var(--gm-text-secondary) !important;
+    line-height: 1.45;
+  }
+
+  #kinStageTopContent .kin-mimic-guide {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 8px 0 0 !important;
+    margin: 0 !important;
+  }
+
+  /* Live Readings: borderless 3 x 2 grid, no micro-category captions */
+  .kin-live-hud-card .hud-header {
+    margin-bottom: 8px !important;
+  }
+
+  .kin-live-hud-card .hud-header h4 {
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    color: var(--gm-text-secondary) !important;
+    text-transform: none !important;
+  }
+
+  .kin-live-hud-card .hud-rate {
+    display: none !important;
+  }
+
+  .hud-gauges-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 12px 8px !important;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  .hud-gauge {
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    align-items: flex-start !important;
+    text-align: left !important;
+  }
+
+  .hud-gauge .gauge-axis {
+    font-size: 12px !important;
+    color: var(--gm-text-secondary) !important;
+    text-transform: none !important;
+    font-weight: 400 !important;
+  }
+
+  .hud-gauge .gauge-val {
+    font-size: 20px !important;
+    font-weight: 600 !important;
+    color: var(--gm-text-primary) !important;
+    margin-top: 2px;
+  }
+
+  .hud-gauge .gauge-hint {
+    display: none !important;
+  }
+
+  /* Sticky Record Action Bar above Bottom Tabs */
+  .kin-record-action-box {
+    position: fixed !important;
+    left: 0;
+    right: 0;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    z-index: 900;
+    background: var(--gm-bg-canvas);
+    border-top: 1px solid var(--gm-border-subtle);
+    padding: 10px var(--mobile-gutter);
+    margin: 0 !important;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  #viewKinematics:not(.active-view) .kin-record-action-box {
+    display: none !important;
+  }
+
+  #kinLiveRecordStats.kin-live-stats {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 !important;
+  }
+
+  #kinLiveRecordStats .stat-pill {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    font-size: 14px !important;
+    font-weight: 600;
+    color: var(--gm-text-primary);
+  }
+
+  #btnToggleKinRecord.btn-kin-record {
+    width: 100% !important;
+    min-height: 52px !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+  }
+
+  #btnToggleKinRecord.idle {
+    background: var(--gm-accent) !important;
+    color: #0b1f3a !important;
+    border: 0 !important;
+  }
+
+  #btnToggleKinRecord.disabled-standby {
+    background: var(--gm-bg-surface) !important;
+    color: var(--gm-text-secondary) !important;
+    border: 1px solid var(--gm-border-subtle) !important;
+  }
+
+  #btnToggleKinRecord.recording {
+    background: var(--gm-status-stopped-bg) !important;
+    color: var(--gm-status-stopped-text) !important;
+    border: 1px solid var(--gm-status-stopped-border) !important;
+  }
+
+  /* Runs Section: This / All + Sort Icon + Expandable Divider Rows */
+  .kin-runs-section {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+
+  .runs-section-header {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+    padding-bottom: 10px !important;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  .runs-title-group {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .runs-title-group h3 {
+    font-size: 16px !important;
+    font-weight: 600 !important;
+  }
+
+  .runs-count-pill {
+    font-size: 12px !important;
+    color: var(--gm-text-secondary) !important;
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+
+  .runs-sort-group {
+    display: none !important;
+  }
+
+  .runs-controls-group {
+    display: flex !important;
+    width: auto !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    gap: 4px !important;
+    flex-shrink: 0;
+  }
+
+  .runs-filter-group {
+    display: inline-flex;
+    background: var(--gm-bg-surface);
+    border-radius: 99px;
+    padding: 2px;
+    border: 0;
+  }
+
+  .runs-filter-group .pill-filter {
+    min-height: 40px;
+    padding: 0 12px !important;
+    border-radius: 99px !important;
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--gm-text-secondary) !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+  }
+
+  .runs-filter-group .pill-filter.active {
+    background: var(--gm-accent) !important;
+    color: #0b1f3a !important;
+    font-weight: 600 !important;
+  }
+
+  /* Expandable Run Divider Rows */
+  .kin-runs-container {
+    display: flex;
+    flex-direction: column;
+    gap: 0 !important;
+  }
+
+  .kin-run-card {
+    background: transparent !important;
+    border: 0 !important;
+    border-bottom: 1px solid var(--gm-border-subtle) !important;
+    border-radius: 0 !important;
+    padding: 12px 0 !important;
+    gap: 0 !important;
+  }
+
+  .kin-run-header {
+    display: flex !important;
+    align-items: flex-start !important;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 !important;
+    border: 0 !important;
+    cursor: pointer;
+  }
+
+  .kin-run-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 6px;
+    min-width: 0;
+  }
+
+  .kin-run-meta .pill-calc {
+    flex-basis: 100%;
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    color: var(--gm-text-primary) !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+    text-align: left;
+  }
+
+  .kin-run-time,
+  .kin-run-duration,
+  .kin-run-samples-count {
+    font-size: 12px !important;
+    color: var(--gm-text-muted) !important;
+  }
+
+  .kin-run-meta-sub {
+    font-size: 12px;
+    color: var(--gm-text-muted);
+  }
+
+  .run-peak-badge {
+    font-size: 13px !important;
+    font-weight: 500 !important;
+    color: var(--gm-accent-text) !important;
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    white-space: nowrap;
+  }
+
+  /* Collapsed by default on mobile; tap row to expand peaks & actions */
+  .kin-run-card .kin-run-stat-grid,
+  .kin-run-card .kin-run-actions-row {
+    display: none !important;
+  }
+
+  .kin-run-card.is-expanded .kin-run-stat-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 8px !important;
+    padding: 12px 0 8px !important;
+    margin: 0 !important;
+  }
+
+  .kin-run-card.is-expanded .kin-stat-item {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+
+  .kin-run-card.is-expanded .kin-stat-key {
+    font-size: 12px !important;
+    text-transform: none !important;
+    color: var(--gm-text-secondary) !important;
+  }
+
+  .kin-run-card.is-expanded .kin-stat-val {
+    font-size: 14px !important;
+    font-weight: 600 !important;
+  }
+
+  .kin-run-card.is-expanded .kin-run-actions-row {
+    display: flex !important;
+    align-items: center;
+    gap: 8px !important;
+    padding-top: 8px !important;
+    border-top: 0 !important;
+  }
+
+  .kin-run-card.is-expanded .btn-toggle-table,
+  .kin-run-card.is-expanded .btn-run-action {
+    min-height: 48px !important;
+    padding: 0 12px !important;
+    border-radius: 8px !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+  }
+
+  /* Full-Screen Kinematics Table Modal (Section 9) */
+  #kinTableModal.trip-modal {
+    padding: 0 !important;
+    z-index: 2100;
+  }
+
+  #kinTableModal .kin-table-modal-card {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    background: var(--gm-bg-canvas) !important;
+    display: flex;
+    flex-direction: column;
+  }
+
+  #kinTableModal .modal-header {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px 16px !important;
+    background: var(--gm-bg-canvas) !important;
+    border-bottom: 1px solid var(--gm-border-subtle);
+  }
+
+  #kinTableModal #kinModalSub {
+    display: none !important;
+  }
+
+  #kinTableModal #kinModalTitle {
+    font-size: 18px !important;
+    font-weight: 600 !important;
+  }
+
+  #kinTableModal #btnModalExportCSV,
+  #kinTableModal #btnCloseKinTableModal {
+    min-height: 48px !important;
+    min-width: 48px !important;
+  }
+
+  /* Peaks in 2 x 2 (edge-to-edge full-screen) */
+  #kinModalStatGrid.kin-modal-stat-bar {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 8px 12px !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+    padding: 12px var(--mobile-gutter) !important;
+    background: var(--gm-bg-surface) !important;
+    border-bottom: 1px solid var(--gm-border-subtle) !important;
+  }
+
+  #kinModalStatGrid .kin-stat-item {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+
+  #kinModalStatGrid .kin-stat-key {
+    font-size: 12px !important;
+    text-transform: none !important;
+    color: var(--gm-text-secondary) !important;
+  }
+
+  #kinModalStatGrid .kin-stat-val {
+    font-size: 14px !important;
+    font-weight: 600 !important;
+  }
+
+  /* Sticky header + sticky # (col 1) and Rel Time (col 2), horizontal scroll for all 11 columns */
+  #kinTableModal .kin-modal-table-viewport {
+    flex: 1 1 0%;
+    overflow: auto !important;
+    -webkit-overflow-scrolling: touch;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-height: none !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+  }
+
+  #kinTableModal .kin-data-table {
+    border-collapse: separate;
+    border-spacing: 0;
+    width: max-content;
+    min-width: 100%;
+    font-size: 13px !important;
+  }
+
+  #kinTableModal .kin-data-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    background: var(--gm-bg-surface) !important;
+    color: var(--gm-text-secondary) !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+    text-transform: none !important;
+    padding: 10px 10px !important;
+    border-bottom: 1px solid var(--gm-border-subtle);
+    white-space: nowrap;
+  }
+
+  #kinTableModal .kin-data-table th:nth-child(1),
+  #kinTableModal .kin-data-table td:nth-child(1) {
+    position: sticky;
+    left: 0;
+    min-width: 44px;
+    width: 44px;
+    z-index: 3;
+    background: var(--gm-bg-canvas);
+  }
+
+  #kinTableModal .kin-data-table th:nth-child(2),
+  #kinTableModal .kin-data-table td:nth-child(2) {
+    position: sticky;
+    left: 44px;
+    min-width: 74px;
+    z-index: 3;
+    background: var(--gm-bg-canvas);
+    border-right: 1px solid var(--gm-border-subtle);
+  }
+
+  #kinTableModal .kin-data-table thead th:nth-child(1),
+  #kinTableModal .kin-data-table thead th:nth-child(2) {
+    z-index: 6;
+    background: var(--gm-bg-surface) !important;
+  }
+
+  #kinTableModal .kin-data-table td {
+    padding: 10px 10px !important;
+    border-bottom: 1px solid var(--gm-border-subtle);
+    white-space: nowrap;
+  }
+
+  /* Remove bottom close button on mobile */
+  #kinTableModal .kin-modal-footer {
+    display: none !important;
+  }
+
+  /* ------------------------------------------------------------------------
+     11. COUNTER DIGIT ROLL (Plain JS React Bits Counter visual equivalent)
+     ------------------------------------------------------------------------ */
+  .chalok-counter-wrap {
+    display: inline-flex;
+    align-items: baseline;
+    overflow: hidden;
+    vertical-align: bottom;
+  }
+
+  .chalok-counter-char {
+    display: inline-block;
+    position: relative;
+    line-height: inherit;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   12. NARROW PHONES (< 360px & < 340px) AND SHORT LANDSCAPE VIEWPORTS
+   -------------------------------------------------------------------------- */
+@media (max-width: 359px) {
+  :root {
+    --mobile-gutter: 12px;
+  }
+
+  .app-header {
+    padding: 0 8px;
+    gap: 8px;
+  }
+
+  #rideInstrumentStrip .strip-col-speed .metric-hero-val {
+    font-size: 28px !important;
+  }
+
+  #rideInstrumentStrip .strip-col-sats .metric-hero-val,
+  #rideInstrumentStrip .strip-col-tilt .metric-hero-val {
+    font-size: 18px !important;
+  }
+}
+
+@media (max-width: 339px) {
+  /* Below 340px: hide role icons and keep labels; Passenger Name/Code becomes 1 column */
+  .app-header .mode-tab svg {
+    display: none !important;
+  }
+
+  .app-header .mode-tab span {
+    display: inline !important;
+  }
+
+  .app-header .mode-tab {
+    font-size: 12px !important;
+    gap: 0 !important;
+    padding: 0 2px !important;
+  }
+
+  .pax-name-code-row {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 767px) and (max-height: 500px) and (orientation: landscape) {
+  :root {
+    --sheet-height: 112px;
+  }
+
+  .app-header {
+    height: 52px;
+  }
+
+  .app-header .mode-tab {
+    height: 38px;
+  }
+
+  .mobile-bottom-nav,
+  .mobile-nav-item {
+    height: 52px;
+    min-height: 52px;
+  }
+
+  /* Lay zoom controls horizontally in short landscape so + never overlaps top-left status chip */
+  #viewRide .leaflet-bottom.leaflet-left {
+    left: 12px !important;
+    bottom: 12px !important;
+  }
+
+  #viewRide .leaflet-control-zoom.leaflet-bar {
+    flex-direction: row !important;
+    gap: 6px !important;
+  }
+
+  #btnRecenter.floating-recenter-btn {
+    bottom: 24px !important;
+  }
+
+  /* Compact sheet in short landscape keeps primary role status unobstructed */
+  #rideControlsSheet:not([data-snap="full"]) #rideInstrumentStrip {
+    display: none !important;
+  }
+}
+
+/* Reduced motion: disable transitions and animations everywhere except map bubble */
+@media (prefers-reduced-motion: reduce) {
+  .mode-seg-thumb,
+  .admin-seg-thumb,
+  .sensors-disclosure-btn svg,
+  .fare-policy-chevron,
+  .kin-guide-disclosure svg,
+  #rideControlsSheet {
+    transition: none !important;
+    animation: none !important;
+  }
+}
